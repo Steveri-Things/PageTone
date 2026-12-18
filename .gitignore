@@ -1,0 +1,16 @@
+# Installed by Setup.bat - never commit
+.venv/
+models/
+*.onnx
+voices-*.bin
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Output and scratch
+*.m4b
+*.part
+*.part.*
+*.wav
+*.log

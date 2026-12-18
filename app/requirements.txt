@@ -1,0 +1,16 @@
+kokoro-onnx==0.6.1
+misaki==0.9.4
+num2words
+spacy>=3.8,<3.9
+espeakng-loader
+ebooklib
+beautifulsoup4
+lxml
+pymupdf
+python-docx
+soundfile
+numpy
+imageio-ffmpeg
+tkinterdnd2
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+mobi

@@ -1,0 +1,9 @@
+# PageTone pronunciation fixes
+#
+# One per line:            Word = how it should sound
+# Plain respelling:        Hermione = Her-my-oh-nee
+# Exact phonemes (misaki): Kokoro = /kˈOkəɹO/
+#
+# Matching is whole-word and case-sensitive ("Reading" the town vs "reading").
+# Changes apply the next time you press Convert.
+
