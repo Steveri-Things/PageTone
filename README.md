@@ -82,4 +82,4 @@ PageTone is licensed under the **GNU AGPL v3** (see [LICENSE](LICENSE)), because
 
 The NVIDIA CUDA libraries are downloaded by Setup.bat under NVIDIA's own licence and are not part of this repository.
 
-Audiobooks you make from copyrighted books are for your own listening.
+This should not be used for making audiobooks from copyrighted material.
