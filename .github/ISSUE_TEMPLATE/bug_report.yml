@@ -1,0 +1,45 @@
+name: Something doesn't work
+description: Report a problem with PageTone
+labels: [bug]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PageTone version and system version
+      description: The version is in the window title. For example "PageTone 1.1.0 on macOS 15.2, M2".
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine shown in the header
+      placeholder: NVIDIA GPU (CUDA), Apple Silicon (CPU), CPU, or Failed to load
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen
+      description: Include the book format (EPUB, MOBI, PDF...). Please don't attach copyrighted books.
+  - type: textarea
+    id: log
+    attributes:
+      label: End of the log
+      description: |
+        pagetone.log is in %LOCALAPPDATA%\PageTone (Windows), ~/Library/Application Support/PageTone (macOS)
+        or ~/.local/share/PageTone (Linux). For setup problems, paste the end of the setup window instead.
+      render: text

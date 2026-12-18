@@ -1,14 +1,15 @@
-# Builds the PageTone installer for Windows on GitHub's own computers.
+# Builds the PageTone installers for Windows, macOS (Apple Silicon) and Linux on GitHub's own computers.
 #
-# Run it by hand: Actions tab > "Build installers" > "Run workflow". The installer appears under
+# Run it by hand: Actions tab > "Build installers" > "Run workflow". The installers appear under
 # "Artifacts" at the bottom of the run's page.
-# Make a release: push a tag such as v1.0.1. The run then also attaches the installer to a GitHub
+# Make a release: push a tag such as v1.0.1. The run then also attaches the installers to a GitHub
 # Release named "v1.0.1 Beta", marked as a pre-release. When it is confirmed in real use, promote it on the
 # Releases page (edit the release: untick Pre-release, tick Set as the latest release, rename it "... Stable")
 # and rename the previous Stable release "... Legacy". The tag sets the version number; version.txt and
 # CHANGELOG.md are not changed.
 #
-# PageTone ships for Windows only, so there is one build job.
+# The macOS and Linux jobs install what they built the way a user would (Python, the packages and the voice
+# model) and convert a short book with it, so a release is only made from installers that work.
 name: Build installers
 
 on:
@@ -24,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PYTHON_VERSION: '3.12'   # the same Python as Setup.bat
+  PYTHON_VERSION: '3.12'   # the same Python as Setup.bat and setup.sh
 
 jobs:
   windows:
@@ -69,10 +70,82 @@ jobs:
           path: installer/PageTone-Setup-*.exe
           if-no-files-found: error
 
+  macos:
+    name: macOS (arm64)
+    runs-on: macos-15          # Apple Silicon; Intel Macs are not built
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Version number
+        run: bash packaging/ci_version.sh >> "$GITHUB_ENV"
+      - name: Build the app and the disk image
+        run: bash packaging/build_mac.sh "$APP_VERSION"
+      - name: Check that the app sets up and converts a book
+        run: |
+          export PAGETONE_RUNTIME="$RUNNER_TEMP/pagetone-runtime"
+          APP="dist/PageTone.app/Contents/Resources/PageTone"
+          bash "$APP/setup.sh" --installer
+          printf 'Chapter 1\n\nIt was 7:30 p.m. when Capt. Hook paid $4.50 for the map.\n\nChapter 2\n\nThe end came in 1914, or so the story goes.\n' > "$RUNNER_TEMP/book.txt"
+          "$PAGETONE_RUNTIME/.venv/bin/python" -W ignore "$APP/app/pagetone.py" "$RUNNER_TEMP/book.txt" --out "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"/*.m4b
+      - name: Check that the window opens
+        continue-on-error: true   # GitHub's Macs may have no screen session; the result is still shown
+        run: |
+          export PAGETONE_RUNTIME="$RUNNER_TEMP/pagetone-runtime"
+          "$PAGETONE_RUNTIME/.venv/bin/python" - <<'PY'
+          import subprocess, sys, time, os
+          app = "dist/PageTone.app/Contents/Resources/PageTone/app/gui.py"
+          p = subprocess.Popen([sys.executable, app, os.environ["RUNNER_TEMP"] + "/book.txt"])
+          time.sleep(20)
+          if p.poll() is not None:
+              sys.exit(f"PageTone exited early (code {p.returncode})")
+          p.terminate()
+          print("The window was still open after 20 seconds.")
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PageTone-${{ env.APP_VERSION }}-macOS-arm64
+          path: installer/*.dmg
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Version number
+        run: bash packaging/ci_version.sh >> "$GITHUB_ENV"
+      - name: Build the archive
+        run: bash packaging/build_linux.sh "$APP_VERSION"
+      - name: Check that it installs and converts a book
+        run: |
+          mkdir -p "$RUNNER_TEMP/t"
+          tar -xzf installer/PageTone-*-linux-*.tar.gz -C "$RUNNER_TEMP/t"
+          "$RUNNER_TEMP/t/PageTone/install.sh"
+          printf 'Chapter 1\n\nIt was 7:30 p.m. when Capt. Hook paid $4.50 for the map.\n\nChapter 2\n\nThe end came in 1914, or so the story goes.\n' > "$RUNNER_TEMP/book.txt"
+          "$RUNNER_TEMP/t/PageTone/.venv/bin/python" -W ignore "$RUNNER_TEMP/t/PageTone/app/pagetone.py" "$RUNNER_TEMP/book.txt" --out "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"/*.m4b
+      - name: Check that the window opens
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          timeout 20 xvfb-run -a "$RUNNER_TEMP/t/PageTone/pagetone.sh" "$RUNNER_TEMP/book.txt" || code=$?
+          # 124 means it was still running after 20 seconds, which is what we want.
+          if [ "${code:-0}" != 124 ]; then echo "PageTone exited early (code ${code:-0})"; cat ~/.local/share/PageTone/pagetone.log 2>/dev/null; exit 1; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PageTone-${{ env.APP_VERSION }}-Linux
+          path: installer/*.tar.gz
+          if-no-files-found: error
+
   release:
     name: Attach to the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows]
+    needs: [windows, macos, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
