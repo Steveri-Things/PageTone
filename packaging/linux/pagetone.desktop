@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PageTone
+GenericName=Audiobook maker
+Comment=Turn ebooks into chaptered audiobooks
+Exec=PAGETONE_DIR/pagetone.sh %f
+Icon=PAGETONE_DIR/assets/icon_256.png
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+MimeType=application/epub+zip;application/x-mobipocket-ebook;application/vnd.amazon.mobi8-ebook;application/vnd.amazon.ebook;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;
+StartupWMClass=Tk

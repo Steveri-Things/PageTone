@@ -732,6 +732,11 @@ def find_calibre() -> str | None:
     exe = shutil.which("ebook-convert")
     if exe:
         return exe
+    mac = "/Applications/calibre.app/Contents/MacOS/ebook-convert"
+    if os.path.exists(mac):
+        return mac
+    if os.name != "nt":
+        return None
     for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", "")):
         for sub in ("Calibre2", "Calibre"):
             p = os.path.join(base, sub, "ebook-convert.exe")

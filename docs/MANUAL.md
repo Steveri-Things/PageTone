@@ -1,10 +1,12 @@
 # PageTone
 
-PageTone turns an ebook into an audiobook: one `.m4b` file with chapter markers, cover art, title and author, read by natural-sounding Kokoro voices. It runs on Windows 10 and 11, offline once it is installed, and uses an NVIDIA graphics card when there is one.
+PageTone turns an ebook into an audiobook: one `.m4b` file with chapter markers, cover art, title and author, read by natural-sounding Kokoro voices. It runs on Windows 10 and 11, macOS 12 or newer on Apple Silicon, and Linux, offline once it is installed. It uses an NVIDIA graphics card when there is one, on Windows and Linux.
 
 ![The PageTone window with a book loaded: the chapter list in the middle, voice and speed below it, and the progress readout at the bottom.](screenshot.png)
 
 ## Install
+
+### Windows
 
 1. Download `PageTone-Setup-X.Y.Z.exe` from the Releases page of the GitHub repository.
 2. Run it. It installs for your Windows user only, so it does not ask for administrator rights. The program goes in `%LOCALAPPDATA%\Programs\PageTone`.
@@ -15,13 +17,31 @@ Installing a newer version replaces the old one and keeps what is already downlo
 
 If the console step stops with an error, fix the cause (usually the internet connection) and run **Repair PageTone (run setup again)** from the Start menu. Finished steps are skipped.
 
+### macOS (Apple Silicon)
+
+1. Download `PageTone-X.Y.Z-macOS-arm64.dmg` from the Releases page, open it and drag **PageTone** to **Applications**.
+2. The app is not signed with an Apple Developer ID, so macOS blocks it the first time. Right-click PageTone in Applications > **Open** > **Open**. On macOS 15 or newer: try to open it once, then System Settings > Privacy & Security > **Open Anyway**.
+3. The first start opens a Terminal window that installs Python, the voice engine and the voice model (about 1 GB) into `~/Library/Application Support/PageTone/runtime`. When it says PageTone is ready, the app opens; close the Terminal window.
+
+After an update, the first start runs the same setup again, which is quick because the downloads are kept. If the setup stops with an error, fix the cause and open PageTone again.
+
+Open a book by dropping it on the window or on the PageTone icon in the Dock, or with **Open With > PageTone** in Finder.
+
+### Linux
+
+1. Download `PageTone-X.Y.Z-linux-x86_64.tar.gz` from the Releases page and extract it to a folder you will keep, for example `~/Applications/PageTone`.
+2. In that folder run `./install.sh`. It installs Python, the voice engine and the voice model in the folder (about 1 GB, plus about 1.5 GB more when an NVIDIA card is found) and adds PageTone to the applications menu and to **Open With** for ebooks.
+3. If you move the folder, run `./install.sh` again.
+
+The voice preview needs a command-line audio player: `paplay`, `pw-play` or `aplay`. Most desktops have one; otherwise install `pulseaudio-utils`.
+
 ### From source
 
-Clone the repository to a permanent folder and double-click `Setup.bat`. It installs everything into that folder and adds the Desktop and Send to shortcuts. `PageTone.bat` starts the program.
+Clone the repository to a permanent folder. On Windows double-click `Setup.bat`, which also adds the Desktop and Send to shortcuts, and start the program with `PageTone.bat`. On macOS and Linux run `./setup.sh`, and start the program with `./pagetone.sh`.
 
 ## Starting a conversion
 
-1. Open a book: drop it on the window or on the PageTone shortcut, right-click a book and choose **Send to > PageTone**, or click the box at the top of the window to browse.
+1. Open a book: drop it on the window, click the box at the top of the window to browse, or open it from the file manager: **Send to > PageTone** on Windows, **Open With > PageTone** on macOS and Linux.
 2. Check the chapter list. Untick anything you don't want read.
 3. Pick a voice and press **Preview** to hear it read the opening of the book. Set the speed.
 4. Press **Convert to audiobook**.
@@ -30,14 +50,14 @@ The file is saved as `Author - Title.m4b` next to the book, or in the folder set
 
 ## The window
 
-- **Header:** the PageTone name and, on the right, the speech engine in use. **NVIDIA GPU (CUDA)** in green is the fast graphics-card engine. **CPU** in amber means the processor is used, which is slower. **Failed to load** in red means the engine could not start (see Troubleshooting).
+- **Header:** the PageTone name and, on the right, the speech engine in use. **NVIDIA GPU (CUDA)** in green is the fast graphics-card engine. **Apple Silicon (CPU)** in green is the normal engine on a Mac. **CPU** in amber means a Windows or Linux computer is using its processor, which is slower. **Failed to load** in red means the engine could not start (see Troubleshooting).
 - **Book box:** the title of the open book and its file name. Click it to open another book, or drop one on it.
 - **Book:** the title and author written into the audiobook. Change them here before converting if the book's own details are wrong.
 - **Chapters:** every chapter found, with its word count and estimated length at the current speed. Click a tick box, or select a row and press Space, to include or leave out a chapter. **All** and **None** change every row. Rows that are off show why in **Off because**. The line next to the heading shows how many chapters are selected and the total length.
 - **Narration:** the voice, **Preview**, and the speed (0.70x to 1.50x, in steps of 0.05; the mouse wheel works on the slider). **Pronunciations…** opens your list of fixes (see Pronunciation).
 - **Output:** the folder to save in. Leave it empty to save next to the book.
 - **Progress readout:** the percentage, the chapter being read, the length of audio made so far and, on the right, the time left.
-- **Convert to audiobook**, **Cancel**, and **Show file**, which opens the folder of the finished audiobook with the file selected.
+- **Convert to audiobook**, **Cancel**, and **Show file**, which opens the folder of the finished audiobook (with the file selected on Windows and macOS).
 - **Status bar:** the latest message.
 
 Colours mean the same thing everywhere: green is active or the main action, amber is a caution, red is an error. Rows and text in grey are off or not available.
@@ -74,7 +94,7 @@ The voice gets a slightly longer pause after headings, between paragraphs and be
 
 ## Pronunciation
 
-For a name or word that is read wrongly, click **Pronunciations…**. The list opens in Notepad. Add one line per word:
+For a name or word that is read wrongly, click **Pronunciations…**. The list opens in your text editor. Add one line per word:
 
 ```
 Hermione = Her-my-oh-nee
@@ -86,7 +106,7 @@ Galadriel = /ɡəlˈædɹiəl/
 - Lines starting with `#` are comments.
 - Save the file. The change applies the next time you press **Convert to audiobook**.
 
-The list is `pronunciations.txt` in the program folder. Updates never overwrite it.
+The list is `pronunciations.txt` in the program folder (on macOS, in `~/Library/Application Support/PageTone/runtime`). Updates never overwrite it.
 
 ## Voices and speed
 
@@ -106,16 +126,18 @@ The starred voices are the most natural. Voices marked US use American pronuncia
 
 ## Speed of conversion
 
-On an NVIDIA graphics card a 10-hour book takes roughly 10 to 15 minutes. On the processor alone it takes roughly 1 to 2 hours on a modern laptop. The time left is shown while it runs.
+On an NVIDIA graphics card (Windows and Linux) a 10-hour book takes roughly 10 to 15 minutes. On the processor alone it takes roughly 1 to 2 hours on a modern Windows or Linux laptop. On Apple Silicon Macs the processor is the engine; expect somewhere around 1 to 3 hours, depending on the chip. The time left is shown while it runs.
 
-The graphics card is used only with NVIDIA driver 580 or newer. If the header says CPU on a computer with an NVIDIA card, update the driver and run **Repair PageTone** once.
+The graphics card is used only with NVIDIA driver 580 or newer. If the header says CPU on a computer with an NVIDIA card, update the driver and run the setup again (**Repair PageTone** on Windows, `./install.sh` on Linux).
 
 ## Command line
 
-`Convert in console.bat` converts the books dropped on it, one after another, with the voice, speed and folder last used in the window. For more control, run:
+On Windows, `Convert in console.bat` converts the books dropped on it, one after another, with the voice, speed and folder last used in the window. For more control, run (without an option, the voice, speed and folder last used in the window are used):
 
 ```
-.venv\Scripts\python app\pagetone.py BOOK [options]
+Windows:  .venv\Scripts\python app\pagetone.py BOOK [options]
+Linux:    .venv/bin/python app/pagetone.py BOOK [options]
+macOS:    PAGETONE_RUNTIME=~/Library/Application\ Support/PageTone/runtime ~/Library/Application\ Support/PageTone/runtime/.venv/bin/python /Applications/PageTone.app/Contents/Resources/PageTone/app/pagetone.py BOOK [options]
 ```
 
 | Option | Meaning |
@@ -132,29 +154,34 @@ The graphics card is used only with NVIDIA driver 580 or newer. If the header sa
 
 ## Files and folders
 
-| What | Where |
-|---|---|
-| Program, Python environment and voice model | `%LOCALAPPDATA%\Programs\PageTone` (the installer) or the folder you cloned |
-| Pronunciation fixes | `pronunciations.txt` in the program folder |
-| Settings | `%LOCALAPPDATA%\PageTone\settings.json` |
-| Log | `%LOCALAPPDATA%\PageTone\pagetone.log` |
-| Chapters kept for carrying on | `%LOCALAPPDATA%\PageTone\work` |
+| What | Windows | macOS | Linux |
+|---|---|---|---|
+| Program | `%LOCALAPPDATA%\Programs\PageTone` | `/Applications/PageTone.app` | the folder you extracted |
+| Python environment, voice model, pronunciation fixes | the program folder | `~/Library/Application Support/PageTone/runtime` | the program folder |
+| Settings (`settings.json`), log (`pagetone.log`), chapters kept for carrying on (`work`) | `%LOCALAPPDATA%\PageTone` | `~/Library/Application Support/PageTone` | `~/.local/share/PageTone` |
+
+When running from source, the Python environment and the voice model are in the cloned folder.
 
 The settings file keeps the last voice (`voice`), speed (`speed`), save folder (`out_dir`) and the folder of the last book opened (`last_dir`).
 
 ## Uninstall
 
-Use **Uninstall PageTone** in the Start menu, or Windows Settings > Apps. It removes the program, the Python environment, the voice model and the kept chapters. Your settings, the log and your pronunciation fixes stay; delete `%LOCALAPPDATA%\PageTone` and the program folder to remove them too.
+- **Windows:** **Uninstall PageTone** in the Start menu, or Windows Settings > Apps. It removes the program, the Python environment, the voice model and the kept chapters. Your settings, the log and your pronunciation fixes stay; delete `%LOCALAPPDATA%\PageTone` and the program folder to remove them too.
+- **macOS:** drag PageTone from Applications to the Bin, and delete `~/Library/Application Support/PageTone`.
+- **Linux:** run `./uninstall.sh` in the PageTone folder, which removes the menu entry, the Python environment and the voice model, then delete the folder and `~/.local/share/PageTone`.
 
 ## Troubleshooting
 
-- **Engine: Failed to load.** Run **Repair PageTone (run setup again)** from the Start menu and read the console for the error. The details are also in the log.
-- **Engine: CPU on an NVIDIA laptop.** Update the NVIDIA driver to 580 or newer, then run **Repair PageTone**.
+- **Engine: Failed to load.** Run the setup again and read its window for the error: **Repair PageTone (run setup again)** from the Start menu on Windows, open the app again on macOS, `./install.sh` on Linux. The details are also in the log.
+- **Engine: CPU on an NVIDIA computer.** Update the NVIDIA driver to 580 or newer, then run the setup again.
+- **macOS says PageTone "cannot be opened" or "is damaged".** The app is not signed with an Apple Developer ID. Right-click it in Applications > **Open** > **Open**, or on macOS 15 or newer use System Settings > Privacy & Security > **Open Anyway** after trying to open it once.
+- **No sound from Preview on Linux.** Install a command-line audio player such as `pulseaudio-utils`.
 - **"This EPUB is DRM-protected" or "This Kindle book is DRM-protected".** PageTone does not remove DRM. Use a DRM-free copy of the book.
 - **"This PDF has no text layer".** The PDF is scanned pictures of pages. Run OCR on it first, or use another edition.
 - **A chapter list that looks wrong.** Untick what you don't want, or use **None** and tick only the chapters to read.
 - **A word read wrongly.** Add it to the pronunciation list.
 - **The install step takes a long time.** The first install downloads up to about 2.5 GB. Updates reuse what is already there.
+- **Something else.** Report it in the Issues of the GitHub repository, with your system, the engine shown in the header and the end of the log. The macOS and Linux versions are newer than the Windows one, so reports from them are especially useful.
 
 ## Licence
 

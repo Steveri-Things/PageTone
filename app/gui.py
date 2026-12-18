@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pt_engine import (APP_VERSION, PRON_FILE, VOICE_LIST, Cancelled, Options, _fmt, data_dir,  # noqa: E402
                         estimate_seconds)
 from pt_extract import SUPPORTED, VIA_CALIBRE, BookError, load_book  # noqa: E402
+import pt_platform as plat  # noqa: E402
 import pt_style as st  # noqa: E402
 
 try:
@@ -45,6 +46,7 @@ class App:
         self.busy = False
         self.result = None
         self.cancel = threading.Event()
+        self.player = plat.Player()
         self.ui_q: queue.Queue = queue.Queue()
         self.settings = self._load_settings()
 
@@ -185,6 +187,9 @@ class App:
         self.status.pack(fill="x", side="bottom")
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        if plat.IS_MAC:
+            root.createcommand("::tk::mac::OpenDocument", lambda *paths: paths and self.load(paths[0]))
+            root.createcommand("::tk::mac::Quit", self.on_close)
         root.after(100, self.poll)
         threading.Thread(target=self._load_engine, daemon=True).start()
         if initial:
@@ -244,7 +249,7 @@ class App:
             self.engine_err = e
             log_to_file("engine load failed\n" + traceback.format_exc())
             self.ui(self.engine_lbl.config, {"text": "Failed to load", "style": "Err.TLabel"})
-            self.ui(messagebox.showerror, "PageTone", f"The voice engine failed to load:\n\n{e}\n\nTry running Setup.bat again.")
+            self.ui(messagebox.showerror, "PageTone", f"The voice engine failed to load:\n\n{e}\n\n{plat.setup_hint()}")
 
     # ------------------------------------------------------------- loading
     def on_drop(self, event):
@@ -352,9 +357,9 @@ class App:
     def edit_pron(self):
         if not PRON_FILE.exists():
             PRON_FILE.write_text("# Word = how to say it\n", encoding="utf-8")
-        if os.name == "nt":
-            os.startfile(str(PRON_FILE))  # noqa: S606
-        else:
+        try:
+            plat.open_path(PRON_FILE)
+        except OSError:
             messagebox.showinfo("PageTone", f"Edit {PRON_FILE}")
 
     def preview(self):
@@ -380,9 +385,7 @@ class App:
                 peak = float(np.max(np.abs(audio))) or 1
                 wav = os.path.join(tempfile.gettempdir(), "pagetone_preview.wav")
                 sf.write(wav, audio * (0.8 / peak), 24000, subtype="PCM_16")
-                if os.name == "nt":
-                    import winsound
-                    winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
+                self.player.play(wav)
             except Exception as e:  # noqa: BLE001
                 log_to_file("preview failed\n" + traceback.format_exc())
                 self.ui(messagebox.showerror, "PageTone", f"Preview failed: {e}")
@@ -456,15 +459,18 @@ class App:
         self.status.config(text="Stopping\u2026")
 
     def show_result(self):
-        if self.result and os.name == "nt":
-            import subprocess
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(self.result)])
+        if self.result:
+            plat.reveal(self.result)
 
     def on_close(self):
         if self.busy and not messagebox.askyesno("PageTone", "A conversion is running. Stop it and quit?\n"
                                                                "(Progress is kept; converting again resumes.)"):
             return
         self.cancel.set()
+        try:
+            self.player.stop()
+        except Exception:  # noqa: BLE001
+            pass
         self._save_settings()
         self.root.destroy()
 

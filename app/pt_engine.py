@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import glob
+import platform
 import hashlib
 import json
 import os
@@ -19,30 +20,24 @@ import numpy as np
 
 from pt_text import NORM_VERSION, apply_pronunciations, load_pronunciations, normalize, normalize_heading
 
+from pt_platform import APP_DIR, data_dir, runtime_dir, setup_hint  # noqa: F401  (data_dir is re-exported)
+
 SR = 24000
-APP_DIR = Path(__file__).resolve().parent.parent
-MODEL_DIR = APP_DIR / "models"
+RUNTIME_DIR = runtime_dir()
+MODEL_DIR = RUNTIME_DIR / "models"
 MODEL = MODEL_DIR / "kokoro-v1.0.onnx"
 VOICES = MODEL_DIR / "voices-v1.0.bin"
-PRON_FILE = APP_DIR / "pronunciations.txt"
+PRON_FILE = RUNTIME_DIR / "pronunciations.txt"
+if not PRON_FILE.exists() and (APP_DIR / "pronunciations.txt").exists():
+    try:                                     # first run of the macOS app: start from the template
+        PRON_FILE.parent.mkdir(parents=True, exist_ok=True)
+        PRON_FILE.write_text((APP_DIR / "pronunciations.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    except OSError:
+        PRON_FILE = APP_DIR / "pronunciations.txt"
 try:
     APP_VERSION = (APP_DIR / "version.txt").read_text(encoding="utf-8").strip() or "dev"
 except OSError:
     APP_VERSION = "dev"
-
-
-def data_dir() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(Path.home(), ".cache")
-    d = Path(base) / "PageTone"
-    if not d.exists():
-        d.mkdir(parents=True, exist_ok=True)
-        old = Path(base) / "Book2Audio" / "settings.json"     # carry settings over from the old name
-        if old.exists():
-            try:
-                (d / "settings.json").write_text(old.read_text())
-            except OSError:
-                pass
-    return d
 
 
 # English voices, best first. (id, label)
@@ -92,7 +87,7 @@ class Engine:
         from kokoro_onnx import Kokoro
         self.log = log
         if not MODEL.exists() or not VOICES.exists():
-            raise RuntimeError("Voice model files are missing. Run Setup.bat again.")
+            raise RuntimeError("The voice model files are missing. " + setup_hint())
         if prefer_gpu and hasattr(ort, "preload_dlls"):
             try:
                 ort.preload_dlls(directory="")
@@ -111,6 +106,8 @@ class Engine:
         sess = ort.InferenceSession(str(MODEL), so, providers=providers)
         self.device = {"CUDAExecutionProvider": "NVIDIA GPU (CUDA)", "DmlExecutionProvider": "GPU (DirectML)"}.get(
             sess.get_providers()[0], "CPU")
+        if self.device == "CPU" and sys.platform == "darwin" and platform.machine() == "arm64":
+            self.device = "Apple Silicon (CPU)"
         self.kokoro = Kokoro.from_session(sess, str(VOICES))
         self._g2p = {}
         self._g2p_lock = threading.Lock()

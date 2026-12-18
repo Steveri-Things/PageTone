@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/brand/pagetone_v5_logo.png" alt="PageTone" width="480"></p>
 
-**PageTone** turns an ebook into an audiobook: one `.m4b` file with chapter markers, cover art, title and author, read by natural-sounding [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices. It runs offline on Windows, on an NVIDIA GPU if you have one.
+**PageTone** turns an ebook into an audiobook: one `.m4b` file with chapter markers, cover art, title and author, read by natural-sounding [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices. It runs offline on Windows, macOS (Apple Silicon) and Linux, on an NVIDIA GPU if you have one.
 
 <p align="center"><img src="docs/screenshot.png" alt="PageTone window" width="640"></p>
 
@@ -16,19 +16,25 @@
 
 DRM-protected books can't be read; PageTone tells you so and does not try to remove DRM.
 
-## Install (Windows 10/11)
+## Install
 
-Download `PageTone-Setup-X.Y.Z.exe` from the [Releases](https://github.com/Steveri-Things/PageTone/releases) page and run it. It installs for your user only (no administrator rights), then downloads Python, the voice engine and the voice model: about 1 GB, plus about 1.5 GB of CUDA libraries if an NVIDIA GPU is found. PageTone is added to the Start menu, the Desktop and right-click **Send to**.
+Download the installer for your system from the [Releases](https://github.com/Steveri-Things/PageTone/releases) page. Each one installs Python, the voice engine and the voice model on first setup: about 1 GB, plus about 1.5 GB of CUDA libraries if an NVIDIA GPU is found.
 
-**Speed:** on an NVIDIA GPU a 10-hour book takes roughly 10-15 minutes (needs NVIDIA driver 580 or newer). CPU-only machines work too, at roughly 1-2 hours for the same book.
+- **Windows 10/11:** `PageTone-Setup-X.Y.Z.exe`. Installs for your user only (no administrator rights) and adds PageTone to the Start menu, the Desktop and right-click **Send to**.
+- **macOS 12+ on Apple Silicon:** `PageTone-X.Y.Z-macOS-arm64.dmg`. Drag PageTone to Applications. The app is not signed with an Apple Developer ID, so the first time right-click it > **Open** (or Privacy & Security > **Open Anyway** on macOS 15+). The first start sets up the engine in a Terminal window.
+- **Linux (x86_64):** `PageTone-X.Y.Z-linux-x86_64.tar.gz`. Extract it to a folder you keep and run `./install.sh`, which also adds a menu entry.
+
+The macOS and Linux versions are new and tested by the automatic build; if something doesn't work, please open an [issue](https://github.com/Steveri-Things/PageTone/issues).
+
+**Speed:** on an NVIDIA GPU a 10-hour book takes roughly 10-15 minutes (needs NVIDIA driver 580 or newer). On a processor alone it takes roughly 1-2 hours on a modern PC; Apple Silicon Macs are expected around 1-3 hours.
 
 ### From source
 
-Clone this repository to a permanent folder and double-click **Setup.bat**. It installs a private Python 3.12 (via [uv](https://github.com/astral-sh/uv)), the packages and the voice model into that folder, then adds the Desktop and Send to shortcuts. Nothing is installed system-wide.
+Clone this repository to a permanent folder. On Windows double-click **Setup.bat**; on macOS and Linux run `./setup.sh`. It installs a private Python 3.12 (via [uv](https://github.com/astral-sh/uv)), the packages and the voice model into that folder. Nothing is installed system-wide. Start PageTone with `PageTone.bat` or `./pagetone.sh`.
 
 ## Use
 
-Drop a book on the window or the shortcut (or right-click a book > Send to > PageTone), untick anything you don't want read, pick a voice, press **Convert to audiobook**. The file is saved as `Author - Title.m4b` next to the book, or in the folder set under **Save to**.
+Drop a book on the window or the shortcut (or right-click a book > Send to / Open With > PageTone), untick anything you don't want read, pick a voice, press **Convert to audiobook**. The file is saved as `Author - Title.m4b` next to the book, or in the folder set under **Save to**.
 
 **Pronunciations:** click **Pronunciations…** and add lines like
 
@@ -50,17 +56,18 @@ The full user manual is [docs/MANUAL.md](docs/MANUAL.md); changes are listed in 
 ```
 app/        gui.py (window), pagetone.py (command line),
             pt_extract.py (book readers), pt_text.py (text clean-up),
-            pt_engine.py (speech and M4B), pt_style.py (house style)
+            pt_engine.py (speech and M4B), pt_style.py (house style),
+            pt_platform.py (what differs between Windows, macOS and Linux)
 assets/     icon, symbol and the brand kit
 fonts/      Finlandica (SIL Open Font License)
-packaging/  version script and installer pictures
-Setup.bat   environment setup   ·   PageTone.bat   launcher
-installer.iss, release.py, .github/workflows/build.yml   installer and releases
+packaging/  version script, installer pictures, macOS app and Linux archive scripts
+Setup.bat, setup.sh   environment setup   ·   PageTone.bat, pagetone.sh   launchers
+installer.iss, release.py, .github/workflows/build.yml   installers and releases
 ```
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` builds the installer on GitHub Actions and publishes it as the pre-release "vX.Y.Z Beta". Before tagging, move the `## Unreleased` notes in CHANGELOG.md under `## X.Y.Z - date` and set `version.txt`. A test build without a release: Actions > Build installers > Run workflow.
+Pushing a tag `vX.Y.Z` builds the three installers on GitHub Actions and publishes it as the pre-release "vX.Y.Z Beta". Before tagging, move the `## Unreleased` notes in CHANGELOG.md under `## X.Y.Z - date` and set `version.txt`. A test build without a release: Actions > Build installers > Run workflow.
 
 ## Credits and licences
 

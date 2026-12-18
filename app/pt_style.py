@@ -56,7 +56,39 @@ def register_fonts() -> None:
         FR_PRIVATE = 0x10
         for f in files:
             ctypes.windll.gdi32.AddFontResourceExW(str(f), FR_PRIVATE, 0)
+    elif sys.platform == "darwin":
+        try:
+            import ctypes
+            cf = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+            ct = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreText.framework/CoreText")
+            cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
+            cf.CFURLCreateFromFileSystemRepresentation.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+            cf.CFRelease.argtypes = [ctypes.c_void_p]
+            ct.CTFontManagerRegisterFontsForURL.restype = ctypes.c_bool
+            ct.CTFontManagerRegisterFontsForURL.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+            for f in files:
+                raw = str(f).encode()
+                url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), False)
+                if url:
+                    ct.CTFontManagerRegisterFontsForURL(url, 1, None)    # 1 = this process only
+                    cf.CFRelease(url)
+        except OSError:
+            pass
     elif sys.platform.startswith("linux"):
+        # Tk may carry its own copy of fontconfig (the Python that setup.sh installs does), so the
+        # call below cannot reach it. A config file that adds fonts/ to the system's works for both;
+        # it has to be in place before Tk starts.
+        try:
+            import tempfile
+            from xml.sax.saxutils import escape
+            base = os.environ.get("FONTCONFIG_FILE") or "/etc/fonts/fonts.conf"
+            conf = Path(tempfile.gettempdir()) / f"pagetone-fonts-{os.getuid()}.conf"
+            conf.write_text('<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n'
+                            f'  <include ignore_missing="yes">{escape(base)}</include>\n'
+                            f'  <dir>{escape(str(FONTS_DIR))}</dir>\n</fontconfig>\n', encoding="utf-8")
+            os.environ["FONTCONFIG_FILE"] = str(conf)
+        except OSError:
+            pass
         try:
             import ctypes
             import ctypes.util

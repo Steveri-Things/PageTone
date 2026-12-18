@@ -1,13 +1,14 @@
 """Release steps for PageTone, shared by the GitHub Actions build (build.yml) and builds by hand.
 
   python release.py prepare          print the next version number (checks CHANGELOG.md)
-  python release.py package VERSION  copy the program files into dist/PageTone and write the version
+  python release.py package VERSION  copy this system's program files into dist/PageTone and write the version
   python release.py finish VERSION   after a build by hand: save the version and the date
   python release.py docs VERSION     the manual and changelog PDFs in installer/, for builds with changes
 
 Uses only the Python standard library, so any Python 3 can run it.
-PageTone is not frozen into an .exe: the installer copies these files, and its setup step installs Python,
-the packages and the voice model on the user's computer (see Setup.bat and installer.iss).
+PageTone is not frozen into an executable: the installers carry these files, and a setup step installs Python,
+the packages and the voice model on the user's computer (Setup.bat on Windows, setup.sh on macOS and Linux).
+Installers: installer.iss (Windows), packaging/build_mac.sh (.dmg), packaging/build_linux.sh (.tar.gz).
 """
 import base64
 import datetime
@@ -66,9 +67,10 @@ def prepare():
     print(f'{major}.{minor}.{patch + 1}')
 
 
-# What the installer carries. Folders are copied whole, minus caches.
-PACKAGE = ['app', 'assets', 'fonts', 'Setup.bat', 'PageTone.bat', 'Convert in console.bat', 'pronunciations.txt',
-           'LICENSE', 'README.md']
+# What the installers carry. Folders are copied whole, minus caches and the brand kit.
+PACKAGE = ['app', 'assets', 'fonts', 'pronunciations.txt', 'LICENSE', 'README.md']
+PACKAGE_WINDOWS = ['Setup.bat', 'PageTone.bat', 'Convert in console.bat']
+PACKAGE_UNIX = ['setup.sh', 'pagetone.sh']        # macOS and Linux
 
 
 def package(version):
@@ -76,7 +78,7 @@ def package(version):
         shutil.rmtree(PROGRAM_DIR)
     os.makedirs(PROGRAM_DIR)
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc', 'brand')
-    for name in PACKAGE:
+    for name in PACKAGE + (PACKAGE_WINDOWS if sys.platform == 'win32' else PACKAGE_UNIX):
         src = os.path.join(ROOT, name)
         if not os.path.exists(src):
             fail(f'{name} is missing.')
@@ -85,6 +87,9 @@ def package(version):
             shutil.copytree(src, dst, ignore=ignore)
         else:
             shutil.copy2(src, dst)
+    if sys.platform != 'win32':
+        for name in PACKAGE_UNIX:           # git on Windows does not keep the executable bit
+            os.chmod(os.path.join(PROGRAM_DIR, name), 0o755)
     write_text(os.path.join(PROGRAM_DIR, 'version.txt'), version + '\n')
     print(f'Version {version} and the program files copied into {os.path.relpath(PROGRAM_DIR, ROOT)}.')
 
