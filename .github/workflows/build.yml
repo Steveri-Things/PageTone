@@ -1,0 +1,91 @@
+# Builds the PageTone installer for Windows on GitHub's own computers.
+#
+# Run it by hand: Actions tab > "Build installers" > "Run workflow". The installer appears under
+# "Artifacts" at the bottom of the run's page.
+# Make a release: push a tag such as v1.0.1. The run then also attaches the installer to a GitHub
+# Release named "v1.0.1 Beta", marked as a pre-release. When it is confirmed in real use, promote it on the
+# Releases page (edit the release: untick Pre-release, tick Set as the latest release, rename it "... Stable")
+# and rename the previous Stable release "... Legacy". The tag sets the version number; version.txt and
+# CHANGELOG.md are not changed.
+#
+# PageTone ships for Windows only, so there is one build job.
+name: Build installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: '3.12'   # the same Python as Setup.bat
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: app/requirements.txt
+      - name: Version number
+        shell: bash
+        run: bash packaging/ci_version.sh >> "$GITHUB_ENV"
+      - name: Check that the program loads
+        # Installs the same packages as Setup.bat (CPU only, no voice model) and reads a small book,
+        # so a broken import or reader fails the build before an installer is made.
+        run: |
+          python -m pip install -r app/requirements.txt
+          python app/pagetone.py --help
+          python -c "import sys; sys.path.insert(0, 'app'); import pt_extract, pt_text, pt_engine; b = pt_extract.load_book('README.md'); print(b.title, len(b.chapters), 'chapters,', b.words, 'words'); print(pt_text.normalize('Capt. Hook paid $4.50 on 3/12/2024 in Chapter IV.'))"
+      - name: Copy the program files and write the version
+        run: python release.py package "$env:APP_VERSION"
+      - name: Make the manual and changelog PDFs
+        continue-on-error: true   # without them the installer is still made
+        run: python release.py docs "$env:APP_VERSION"
+      - name: Install Inno Setup
+        run: choco upgrade innosetup -y --no-progress
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          Write-Host "Using $($iscc.FullName) $($iscc.VersionInfo.ProductVersion)"
+          & $iscc.FullName "/DMyAppVersion=$env:APP_VERSION" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PageTone-${{ env.APP_VERSION }}-Windows
+          path: installer/PageTone-Setup-*.exe
+          if-no-files-found: error
+
+  release:
+    name: Attach to the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create the release and upload the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l out
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "v${GITHUB_REF_NAME#v} Beta" --prerelease --generate-notes
+          gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber

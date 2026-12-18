@@ -30,6 +30,8 @@ def main(argv=None):
     ap.add_argument("--list", action="store_true", help="show chapters and exit")
     ap.add_argument("--cpu", action="store_true", help="don't use the GPU")
     ap.add_argument("--selftest", action="store_true")
+    from pt_engine import APP_VERSION
+    ap.add_argument("--version", action="version", version=f"PageTone {APP_VERSION}")
     a = ap.parse_args(argv)
 
     from pt_engine import Engine, Options, convert, estimate_seconds, _fmt

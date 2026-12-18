@@ -1,6 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+rem "Setup.bat /installer" is run by the PageTone installer: no pauses, no shortcuts (the installer makes them).
+set "INSTALLER="
+if /i "%~1"=="/installer" set "INSTALLER=1"
 title PageTone setup
 echo.
 echo  ==== PageTone setup ====
@@ -56,6 +59,7 @@ if not exist "models\voices-v1.0.bin" (
 
 echo [5/5] Testing ...
 "%PY%" -W ignore app\pagetone.py --selftest || goto :fail
+if defined INSTALLER goto :done
 
 echo.
 echo Adding shortcuts (Desktop, and right-click ^> Send to ^> PageTone) ...
@@ -69,6 +73,11 @@ echo  If the test above says CPU on an NVIDIA laptop, update the NVIDIA driver
 echo  (version 580 or newer) and run Setup.bat again.
 echo.
 pause
+exit /b 0
+
+:done
+echo.
+echo  PageTone is ready.
 exit /b 0
 
 :fail

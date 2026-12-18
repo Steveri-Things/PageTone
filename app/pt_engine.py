@@ -25,6 +25,10 @@ MODEL_DIR = APP_DIR / "models"
 MODEL = MODEL_DIR / "kokoro-v1.0.onnx"
 VOICES = MODEL_DIR / "voices-v1.0.bin"
 PRON_FILE = APP_DIR / "pronunciations.txt"
+try:
+    APP_VERSION = (APP_DIR / "version.txt").read_text(encoding="utf-8").strip() or "dev"
+except OSError:
+    APP_VERSION = "dev"
 
 
 def data_dir() -> Path:

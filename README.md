@@ -18,13 +18,13 @@ DRM-protected books can't be read; PageTone tells you so and does not try to rem
 
 ## Install (Windows 10/11)
 
-1. Download or clone this repository to a permanent folder, for example `Documents\PageTone`.
-2. Double-click **Setup.bat**. It installs a private Python 3.12 (via [uv](https://github.com/astral-sh/uv)), the packages and the voice model into that folder. That's about 1 GB, plus about 1.5 GB of CUDA libraries if an NVIDIA GPU is found.
-3. Setup ends with a speed test, then adds a **PageTone** shortcut to the Desktop and to right-click **Send to**.
-
-Nothing is installed system-wide. To uninstall, delete the folder, the two shortcuts and `%LOCALAPPDATA%\PageTone`.
+Download `PageTone-Setup-X.Y.Z.exe` from the [Releases](https://github.com/Steveri-Things/PageTone/releases) page and run it. It installs for your user only (no administrator rights), then downloads Python, the voice engine and the voice model: about 1 GB, plus about 1.5 GB of CUDA libraries if an NVIDIA GPU is found. PageTone is added to the Start menu, the Desktop and right-click **Send to**.
 
 **Speed:** on an NVIDIA GPU a 10-hour book takes roughly 10-15 minutes (needs NVIDIA driver 580 or newer). CPU-only machines work too, at roughly 1-2 hours for the same book.
+
+### From source
+
+Clone this repository to a permanent folder and double-click **Setup.bat**. It installs a private Python 3.12 (via [uv](https://github.com/astral-sh/uv)), the packages and the voice model into that folder, then adds the Desktop and Send to shortcuts. Nothing is installed system-wide.
 
 ## Use
 
@@ -43,6 +43,8 @@ Galadriel = /ɡəlˈædɹiəl/
 .venv\Scripts\python app\pagetone.py BOOK [--voice bm_george] [--speed 1.1] [--out DIR] [--list] [--chapters 2-10]
 ```
 
+The full user manual is [docs/MANUAL.md](docs/MANUAL.md); changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Project layout
 
 ```
@@ -51,8 +53,14 @@ app/        gui.py (window), pagetone.py (command line),
             pt_engine.py (speech and M4B), pt_style.py (house style)
 assets/     icon, symbol and the brand kit
 fonts/      Finlandica (SIL Open Font License)
-Setup.bat   installer   ·   PageTone.bat   launcher
+packaging/  version script and installer pictures
+Setup.bat   environment setup   ·   PageTone.bat   launcher
+installer.iss, release.py, .github/workflows/build.yml   installer and releases
 ```
+
+## Releases
+
+Pushing a tag `vX.Y.Z` builds the installer on GitHub Actions and publishes it as the pre-release "vX.Y.Z Beta". Before tagging, move the `## Unreleased` notes in CHANGELOG.md under `## X.Y.Z - date` and set `version.txt`. A test build without a release: Actions > Build installers > Run workflow.
 
 ## Credits and licences
 

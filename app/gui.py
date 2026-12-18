@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pt_engine import (PRON_FILE, VOICE_LIST, Cancelled, Options, _fmt, data_dir,  # noqa: E402
+from pt_engine import (APP_VERSION, PRON_FILE, VOICE_LIST, Cancelled, Options, _fmt, data_dir,  # noqa: E402
                         estimate_seconds)
 from pt_extract import SUPPORTED, VIA_CALIBRE, BookError, load_book  # noqa: E402
 import pt_style as st  # noqa: E402
@@ -48,7 +48,7 @@ class App:
         self.ui_q: queue.Queue = queue.Queue()
         self.settings = self._load_settings()
 
-        root.title("PageTone")
+        root.title(f"PageTone {APP_VERSION}")
         root.geometry("900x860")
         root.minsize(720, 620)
         st.apply(root)

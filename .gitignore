@@ -14,3 +14,7 @@ __pycache__/
 *.part.*
 *.wav
 *.log
+
+# Build output (release.py, installer.iss)
+dist/
+installer/
