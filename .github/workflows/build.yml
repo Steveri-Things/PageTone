@@ -69,6 +69,7 @@ jobs:
           name: PageTone-${{ env.APP_VERSION }}-Windows
           path: installer/PageTone-Setup-*.exe
           if-no-files-found: error
+          retention-days: 3   # test builds only; releases keep their files
 
   macos:
     name: macOS (arm64)
@@ -109,6 +110,7 @@ jobs:
           name: PageTone-${{ env.APP_VERSION }}-macOS-arm64
           path: installer/*.dmg
           if-no-files-found: error
+          retention-days: 3   # test builds only; releases keep their files
 
   linux:
     name: Linux
@@ -141,6 +143,7 @@ jobs:
           name: PageTone-${{ env.APP_VERSION }}-Linux
           path: installer/*.tar.gz
           if-no-files-found: error
+          retention-days: 3   # test builds only; releases keep their files
 
   release:
     name: Attach to the release
