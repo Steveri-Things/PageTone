@@ -6,7 +6,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 bash "$DIR/setup.sh" --installer
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$APPS"
-sed "s|PAGETONE_DIR|$DIR|g" "$DIR/pagetone.desktop" > "$APPS/pagetone.desktop"
+SAFE="$(printf '%s' "$DIR" | sed 's/[&|\\]/\\&/g')"
+sed "s|PAGETONE_DIR|$SAFE|g" "$DIR/pagetone.desktop" > "$APPS/pagetone.desktop"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" >/dev/null 2>&1 || true
 echo "Added PageTone to the applications menu, and to Open With for ebooks."
 # The voice preview plays through one of these; most desktops have one already.

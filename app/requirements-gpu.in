@@ -1,0 +1,2 @@
+onnxruntime-gpu[cuda,cudnn]==1.32.0
+nvidia-cublas~=13.0

@@ -1,6 +1,6 @@
 """Read a book file into chapters of paragraphs.
 
-EPUB, PDF, TXT, Markdown, HTML and DOCX are read directly. MOBI, AZW3, FB2,
+EPUB, MOBI, AZW3, PDF, TXT, Markdown, HTML and DOCX are read directly. KFX, FB2,
 RTF and ODT are converted to EPUB first if Calibre is installed.
 """
 
@@ -90,7 +90,12 @@ def _clean(s: str) -> str:
 def _same(a: str, b: str) -> bool:
     na = re.sub(r"\W+", "", a.lower())
     nb = re.sub(r"\W+", "", b.lower())
-    return bool(na) and (na == nb or na.startswith(nb) or nb.startswith(na))
+    if not na or not nb:
+        return False
+    if min(len(na), len(nb)) < 4 and na != nb:           # a chapter called "I" or "1": compare the first word
+        short, long = sorted((a.strip(), b.strip()), key=len)
+        return bool(re.match(re.escape(short.rstrip(".:")) + r"\s*(?:[.:\n\u2013\u2014-]|$)", long, re.I))
+    return na.startswith(nb) or nb.startswith(na)
 
 
 def classify(ch: Chapter, epub_types: set[str] | None = None) -> None:
@@ -103,7 +108,9 @@ def classify(ch: Chapter, epub_types: set[str] | None = None) -> None:
         ch.include, ch.reason = False, ", ".join(sorted(epub_types & SKIP_EPUB_TYPES))
     elif SKIP_TITLE.match(ch.title or ""):
         ch.include, ch.reason = False, "front/back matter"
-    elif words < 600 and re.search(r"all rights reserved|\bISBN\b|library of congress|printed in", text, re.I):
+    elif words < 600 and (re.search(r"all rights reserved|\bISBN\b[\s:-]*(?:1[03][\s:-]*)?\d|library of congress catalog", text, re.I) or
+                            (re.search(r"\u00a9|\(c\) ?\d{4}|copyright ?(\u00a9 ?)?\d{4}", text, re.I) and
+                             re.search(r"printed in|published by|first published|publisher", text, re.I))):
         ch.include, ch.reason = False, "copyright page"
     elif len(ch.blocks) >= 8 and words / max(1, len(ch.blocks)) < 5 and \
             sum(1 for b in ch.blocks if re.match(r"^(chapter|part|\d+|[ivxlc]+)\b", b.text, re.I)) > len(ch.blocks) * 0.4:
@@ -159,9 +166,16 @@ def _is_note(el) -> bool:
     if types & {"noteref", "footnote", "endnote", "rearnote", "note", "endnotes", "footnotes", "pagebreak"}:
         return True
     name = el.name
-    if name in ("sup", "a") and re.fullmatch(r"[\s\[\(]*[0-9*\u2020\u2021a-z]{1,3}[\]\)\s]*", el.get_text() or ""):
-        if name == "sup" or (el.get("href") or "").count("#") or el.find("sup"):
-            return True
+    if name in ("sup", "a"):
+        text = (el.get_text() or "").strip()
+        href = el.get("href") or ""
+        linked = name == "a" or el.find("a") is not None or el.find_parent("a") is not None
+        if re.fullmatch(r"[\[(]*[0-9*\u2020\u2021\u00a7]{1,3}[\])]*", text):
+            return name == "sup" or "#" in href or el.find("sup") is not None
+        # letters are footnotes only when marked as such; "19<sup>th</sup>" and a link on "the" are text
+        if re.fullmatch(r"[\[(][a-z]{1,2}[\])]", text) or re.fullmatch(r"[a-z]", text):
+            return linked and (name == "sup" or el.find("sup") is not None or "[" in text or
+                               bool(re.search(r"fn|note", href, re.I)))
     if name in ("aside", "div", "section", "p", "ol") and NOTE_CLASS.search(" ".join(el.get("class") or [])):
         return name != "p" or bool(el.find("a"))
     return False
@@ -191,7 +205,19 @@ class _Walker:
                 self.buf.append(str(node).replace("\n", " "))
                 continue
             name = (node.name or "").lower().split(":")[-1]
+            if name == "sup" and node.find("a") is None and node.find_parent("a") is None:
+                power = node.get_text().strip()          # m<sup>2</sup>, 10<sup>6</sup>: not a footnote
+                before = "".join(self.buf)[-24:]
+                if (power in ("2", "3") and re.search(r"\d\s?(mm|cm|km|m|ft|in|yd|mi)$", before)) or \
+                        (power.isdigit() and re.search(r"(?<!\d)10$", before)):
+                    self.buf.append(power.translate(str.maketrans("0123456789", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079")))
+                    continue
             if name in DROP_TAGS or _is_note(node):
+                # not read, but a chapter link may point at it (page markers, pictures)
+                if name in DROP_TAGS or "pagebreak" in _attr_types(node) or name in ("a", "sup"):
+                    for el in [node, *node.find_all(id=True)]:
+                        if el.get("id"):
+                            self.on_anchor(el["id"], node)
                 continue
             if node.get("id"):
                 if self.on_anchor(node["id"], node):
@@ -238,8 +264,22 @@ def read_epub(path: str) -> Book:
     from ebooklib import epub
     import warnings
     warnings.filterwarnings("ignore", module="ebooklib")
+    missing: list[str] = []
+
+    class Reader(epub.EpubReader):
+        def read_file(self, name):
+            try:
+                return super().read_file(name)
+            except KeyError:
+                if name.lower().endswith((".opf", "container.xml")):
+                    raise
+                missing.append(name)
+                return b""
+
     try:
-        eb = epub.read_epub(path, options={"ignore_ncx": False})
+        reader = Reader(path, {"ignore_ncx": False})
+        eb = reader.load()
+        reader.process()
     except Exception as e:  # noqa: BLE001
         if _is_drm(path):
             raise BookError("This EPUB is DRM-protected, so its text can't be read.") from e
@@ -254,6 +294,11 @@ def read_epub(path: str) -> Book:
     authors = [a[0] for a in eb.get_metadata("DC", "creator") if a and a[0]]
     book = Book(path, meta("title") or Path(path).stem, ", ".join(authors[:3]))
     book.cover, book.cover_ext = _epub_cover(eb)
+
+    lost = [m for m in missing if m.lower().endswith((".xhtml", ".html", ".htm", ".xml"))]
+    if lost:
+        book.notes.append(f"{len(lost)} text file{'s' if len(lost) > 1 else ''} listed in this book "
+                          f"{'are' if len(lost) > 1 else 'is'} missing, so some text may be left out.")
 
     # Table of contents -> {doc path: [(fragment or None, title)]}
     items_by_name = {it.get_name(): it for it in eb.get_items()}
@@ -300,7 +345,10 @@ def read_epub(path: str) -> Book:
         name = item.get_name()
         if name in nav_names or (isinstance(linear, str) and linear.lower() == "no"):
             continue
-        soup = _soup(item.get_content())
+        content = item.get_content()
+        if not content:
+            continue
+        soup = _soup(content)
         body = soup.body or soup
         doc_types = _attr_types(body)
         top_secs = body.find_all(["section", "div"], recursive=False)
@@ -391,12 +439,40 @@ def _epub_cover(eb) -> tuple[bytes | None, str]:
         cands = [it for it in eb.get_items_of_type(ebooklib.ITEM_IMAGE) if "cover" in it.get_name().lower()]
     for it in cands:
         ext = os.path.splitext(it.get_name())[1].lower().lstrip(".")
-        if ext in ("jpg", "jpeg", "png", "gif", "webp"):
+        if ext in ("jpg", "jpeg", "png", "gif", "webp") and it.get_content():
             return it.get_content(), ext
     return None, ""
 
 
 # ------------------------------------------------------------------ PDF ---
+_WORDS: set[str] | None = None
+
+
+def _known(word: str) -> bool:
+    """Is this an English word? Uses the pronunciation dictionary that is installed anyway."""
+    global _WORDS
+    if _WORDS is None:
+        _WORDS = set()
+        try:
+            import json
+            from importlib import resources
+            for name in ("us_gold.json", "us_silver.json", "gb_gold.json"):
+                _WORDS.update(w.lower() for w in json.loads((resources.files("misaki") / "data" / name).read_text("utf-8")))
+        except Exception:  # noqa: BLE001
+            pass
+    w = word.lower()
+    return w in _WORDS or (len(w) > 4 and any(w.endswith(e) and w[:-len(e)] in _WORDS for e in ("s", "es", "ed", "ing", "ly")))
+
+
+def _join_hyphen(left: str, right: str) -> str:
+    """Join a word broken at the end of a line; keep the hyphen of words such as well-known."""
+    a = re.search(r"([^\W\d_]+)-$", left)
+    b = re.match(r"[^\W\d_]+", right)
+    if a and b and not _known(a.group(1) + b.group(0)) and len(b.group(0)) > 2 and _known(a.group(1)) and _known(b.group(0)):
+        return left + right
+    return left[:-1] + right
+
+
 def read_pdf(path: str) -> Book:
     import pymupdf as fitz
     try:
@@ -466,7 +542,7 @@ def read_pdf(path: str) -> Book:
             for txt, _, _ in b["lines"]:
                 txt = txt.strip()
                 if text.endswith("-") and txt[:1].islower():
-                    text = text[:-1] + txt
+                    text = _join_hyphen(text, txt)
                 else:
                     text = f"{text} {txt}" if text else txt
             text = _clean(text)
@@ -479,7 +555,7 @@ def read_pdf(path: str) -> Book:
             if paras and not level and paras[-1][1].level == 0 and paras[-1][0] == pno - 1 and \
                     text[:1].islower() and paras[-1][1].text[-1:] not in ".!?\u201d\"'":
                 prev = paras[-1][1]
-                prev.text = prev.text[:-1] + text if prev.text.endswith("-") else f"{prev.text} {text}"
+                prev.text = _join_hyphen(prev.text, text) if prev.text.endswith("-") else f"{prev.text} {text}"
                 paras[-1] = (pno, prev)
                 continue
             paras.append((pno, Block(text, level)))
@@ -536,9 +612,78 @@ def _split_evenly(chapters: list[Chapter], target: int = 5000) -> list[Chapter]:
 
 
 # ------------------------------------------------------------- TXT / MD ---
-_TXT_HEAD = re.compile(
-    r"^(chapter|book|part|prologue|epilogue|interlude|introduction|preface|foreword|afterword|act|letter|stave)\b"
-    r"[\s.:\-\u2014]*([0-9]+|[ivxlcdm]+|[a-z-]+)?\b.{0,80}$", re.I)
+_NUM_WORDS = (r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+              r"eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|"
+              r"seven|eight|nine))?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last")
+# "Chapter 5", "PART TWO: The Sea", "Book IV. Home" - what follows the number must look like a title, not a sentence
+_TXT_NUMBERED = re.compile(
+    rf"^(?:chapter|book|part|act|letter|stave|volume|section|canto|episode)\s+(?:the\s+)?(?:\d+|[ivxlcdm]+|{_NUM_WORDS})\b"
+    r"(?P<rest>.{0,80})$", re.I)
+_TXT_NAMED = re.compile(r"^(?:prologue|epilogue|interlude|introduction|preface|foreword|afterword|conclusion|postscript)"
+                        r"(?:\s+to\s+the\s+[\w ]{0,30}edition)?\s*(?:[.:\u2013\u2014-]\s*.{0,60})?$", re.I)
+
+
+def _txt_heading(text: str) -> bool:
+    if len(text.split()) > 12:
+        return False
+    if _TXT_NAMED.match(text) or re.fullmatch(r"[IVXLC]+\.?", text):
+        return True
+    m = _TXT_NUMBERED.match(text)
+    if not m:
+        return False
+    rest = m.group("rest")
+    return not rest.strip() or bool(re.match(r"\s*[.:\u2013\u2014-]|\s+[\"\u201c'\u2018(]?[A-Z0-9]", rest))
+
+
+def _txt_paragraphs(raw: str) -> list[str]:
+    """Split plain text into paragraphs, also when the file has no blank lines between them."""
+    out = []
+    for chunk in re.split(r"\n\s*\n", raw):
+        lines = [l for l in chunk.split("\n") if l.strip()]
+        if not lines:
+            continue
+        parts, cur = [], []
+        for l in lines:                                  # a chapter heading on a line of its own
+            if len(lines) > 2 and _txt_heading(l.strip()):
+                if cur:
+                    parts.append(cur)
+                parts.append([l])
+                cur = []
+            else:
+                cur.append(l)
+        if cur:
+            parts.append(cur)
+        for part in parts:
+            widths = sorted(len(l) for l in part)
+            indented = [bool(re.match(r"\t| {2,}", l)) for l in part]
+            if len(part) > 1 and widths[len(widths) // 2] > 100:       # not wrapped: every line is a paragraph
+                out.extend(part)
+            elif len(part) > 2 and 0 < sum(indented[1:]) <= 0.6 * len(part):       # indented first lines
+                cur = [part[0]]
+                for l, ind in zip(part[1:], indented[1:]):
+                    if ind:
+                        out.append("\n".join(cur))
+                        cur = []
+                    cur.append(l)
+                out.append("\n".join(cur))
+            elif sum(len(l.split()) for l in part) > 400:              # wrapped: a short last line ends a paragraph
+                cur = []
+                for l in part:
+                    cur.append(l)
+                    if len(l.rstrip()) < 0.8 * widths[-1] and re.search(r"[.!?\u2026][\"\u201d'\u2019)]*\s*$", l):
+                        out.append("\n".join(cur))
+                        cur = []
+                if cur:
+                    out.append("\n".join(cur))
+            else:
+                out.append("\n".join(part))
+    return out
+
+
+def _is_verse(lines: list[str]) -> bool:
+    """Short lines that each start with a capital are verse; short lines of wrapped prose mostly don't."""
+    starts = [re.sub(r"^[^\w]+", "", l)[:1] for l in lines]
+    return len(lines) > 1 and max(len(l) for l in lines) < 60 and sum(1 for c in starts if c.isupper()) >= 0.8 * len(lines)
 
 
 def _decode(data: bytes) -> str:
@@ -578,7 +723,7 @@ def read_text(path: str, markdown: bool = False) -> Book:
         raw = re.sub(r"^\s*[-*+]\s+", "", raw, flags=re.M)
         raw = re.sub(r"^\s*([-*_]\s*){3,}$", "", raw, flags=re.M)
 
-    paras = [p for p in re.split(r"\n\s*\n", raw) if p.strip()]
+    paras = [p for p in re.split(r"\n\s*\n", raw) if p.strip()] if markdown else _txt_paragraphs(raw)
     blocks = []
     for p in paras:
         lines = [l.strip() for l in p.strip().split("\n")]
@@ -591,13 +736,12 @@ def read_text(path: str, markdown: bool = False) -> Book:
             continue
         text = _clean(" ".join(lines))
         # a short line that looks like a heading
-        if len(lines) <= 2 and len(text.split()) <= 12 and (_TXT_HEAD.match(text) or
-                                                              re.fullmatch(r"[IVXLC]+\.?", text) or
+        if len(lines) <= 2 and len(text.split()) <= 12 and (_txt_heading(text) or
                                                               (text.isupper() and len(text) > 3 and not text.endswith((".", ",")))):
-            blocks.append(Block(text, 1 if _TXT_HEAD.match(text) or re.fullmatch(r"[IVXLC]+\.?", text) else 2))
+            blocks.append(Block(text, 1 if _txt_heading(text) else 2))
         else:
             # keep verse line breaks if the lines are short
-            if len(lines) > 1 and max(len(l) for l in lines) < 60:
+            if _is_verse(lines):
                 text = "\n".join(lines)
             blocks.append(Block(text))
     book.chapters = _chapters_from_blocks(blocks)
@@ -637,11 +781,22 @@ def read_html(path: str) -> Book:
 # ----------------------------------------------------------------- DOCX ---
 def read_docx(path: str) -> Book:
     import docx
+    import docx.table
     d = docx.Document(path)
     cp = d.core_properties
     book = Book(path, (cp.title or "").strip() or Path(path).stem, (cp.author or "").strip())
     blocks = []
-    for p in d.paragraphs:
+    for p in d.iter_inner_content():
+        if isinstance(p, docx.table.Table):
+            for row in p.rows:
+                cells = []
+                for cell in row.cells:                   # merged cells are listed once per column
+                    t = _clean(cell.text.replace("\n", " "))
+                    if t and (not cells or cells[-1] != t):
+                        cells.append(t)
+                if cells:
+                    blocks.append(Block(", ".join(cells) + ("" if cells[-1][-1] in ".!?" else ".")))
+            continue
         text = _clean(p.text)
         if not text:
             continue
@@ -758,11 +913,14 @@ def load_book(path: str) -> Book:
         tmp = tempfile.mkdtemp(prefix="pagetone_")
         out = os.path.join(tmp, Path(path).stem + ".epub")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        r = subprocess.run([exe, path, out], capture_output=True, text=True, creationflags=flags)
-        if r.returncode != 0 or not os.path.exists(out):
-            msg = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or ["unknown error"]
-            raise BookError(f"Calibre could not convert this book (DRM-protected?): {msg[0]}")
-        book = read_epub(out)
+        try:
+            r = subprocess.run([exe, path, out], capture_output=True, encoding="utf-8", errors="replace", creationflags=flags)
+            if r.returncode != 0 or not os.path.exists(out):
+                msg = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or ["unknown error"]
+                raise BookError(f"Calibre could not convert this book (DRM-protected?): {msg[0]}")
+            book = read_epub(out)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
         book.path = path
         return book
     if ext == ".epub":

@@ -9,6 +9,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -28,12 +29,13 @@ MODEL_DIR = RUNTIME_DIR / "models"
 MODEL = MODEL_DIR / "kokoro-v1.0.onnx"
 VOICES = MODEL_DIR / "voices-v1.0.bin"
 PRON_FILE = RUNTIME_DIR / "pronunciations.txt"
-if not PRON_FILE.exists() and (APP_DIR / "pronunciations.txt").exists():
-    try:                                     # first run of the macOS app: start from the template
+_PRON_TEMPLATE = APP_DIR / "pronunciations.template.txt"
+if not PRON_FILE.exists() and _PRON_TEMPLATE.exists():
+    try:                                     # first run on macOS and Linux: updates only replace the template
         PRON_FILE.parent.mkdir(parents=True, exist_ok=True)
-        PRON_FILE.write_text((APP_DIR / "pronunciations.txt").read_text(encoding="utf-8"), encoding="utf-8")
+        PRON_FILE.write_text(_PRON_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
     except OSError:
-        PRON_FILE = APP_DIR / "pronunciations.txt"
+        pass
 try:
     APP_VERSION = (APP_DIR / "version.txt").read_text(encoding="utf-8").strip() or "dev"
 except OSError:
@@ -57,6 +59,24 @@ VOICE_LIST = [
     ("bf_lily", "Lily \u2013 UK female"), ("bm_lewis", "Lewis \u2013 UK male"),
     ("bm_daniel", "Daniel \u2013 UK male"),
 ]
+
+
+def load_settings() -> dict:
+    """The saved settings, with anything damaged or out of range left out."""
+    try:
+        raw = json.loads((data_dir() / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    good = {k: raw[k] for k in ("out_dir", "last_dir") if isinstance(raw.get(k), str)}
+    if raw.get("voice") in dict(VOICE_LIST):
+        good["voice"] = raw["voice"]
+    sp = raw.get("speed")
+    if isinstance(sp, (int, float)) and not isinstance(sp, bool) and 0.5 <= sp <= 2.0:
+        good["speed"] = float(sp)
+    return good
+
 
 # pauses in seconds (at speed 1.0)
 PAUSE_PARAGRAPH = 0.45
@@ -208,7 +228,7 @@ def _book_key(book, opts: Options, pron_rules) -> str:
     except OSError:
         h.update(book.path.encode())
     h.update(f"{opts.voice}|{opts.speed:.3f}|{NORM_VERSION}|{SR}".encode())
-    h.update(repr([p.pattern for p, _ in pron_rules]).encode())
+    h.update(repr([(p.pattern, say) for p, say in pron_rules]).encode())
     return h.hexdigest()[:16]
 
 
@@ -220,35 +240,74 @@ class Cancelled(Exception):
     pass
 
 
-def convert(book, engine: Engine, opts: Options, progress=None, log=print, cancel: threading.Event | None = None) -> str:
+CACHE_DAYS = 30
+
+
+def clean_old_work(keep: Path | None = None) -> None:
+    """Delete the kept chapters of conversions that were cancelled and not touched for a month."""
+    root = data_dir() / "work"
+    limit = time.time() - CACHE_DAYS * 86400
+    try:
+        folders = [d for d in root.iterdir() if d.is_dir() and d != keep]
+    except OSError:
+        return
+    for d in folders:
+        try:
+            if max([d.stat().st_mtime, *(f.stat().st_mtime for f in d.iterdir())]) < limit:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def output_folder(book, opts: Options) -> Path:
+    """The folder to save in, created and checked, so a bad one is noticed before hours of work."""
+    book_dir = Path(book.path).resolve().parent
+    out = Path(opts.out_dir).expanduser() if opts.out_dir else book_dir
+    if not out.is_absolute():
+        out = book_dir / out
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        probe = out / f".pagetone-{os.getpid()}.tmp"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as e:
+        raise RuntimeError(f"Can't save in {out} ({e.strerror or e}). Choose another folder under Save to.") from e
+    return out
+
+
+def convert(book, engine: Engine, opts: Options, progress=None, log=print, cancel: threading.Event | None = None,
+            notes: list[str] | None = None) -> str:
     """Synthesize the included chapters of `book` and write an .m4b. Returns its path.
 
     progress(fraction 0..1, status text). Chapters are cached, so a cancelled or crashed job resumes.
+    Anything the user should know about the result (skipped paragraphs, no cover) is added to `notes`.
     """
     import soundfile as sf
     progress = progress or (lambda f, s: None)
     cancel = cancel or threading.Event()
+    notes = notes if notes is not None else []
     british = opts.voice.startswith("b")
     chapters = [c for c in book.chapters if c.include and c.blocks]
     if not chapters:
         raise RuntimeError("No chapters are selected.")
+    out_dir = output_folder(book, opts)
 
     work = data_dir() / "work" / _book_key(book, opts, engine.pron_rules)
+    clean_old_work(keep=work)
     work.mkdir(parents=True, exist_ok=True)
     total_chars = sum(len(b.text) for c in chapters for b in c.blocks) or 1
     t0 = time.time()
-    files = []
 
-    def ch_file(i, ch):
-        tag = hashlib.sha1(ch.text.encode("utf-8")).hexdigest()[:10]
-        return work / f"{i:03d}_{tag}.flac", work / f"{i:03d}_{tag}.json"
-
-    for ci, ch in enumerate(chapters):
-        flac, meta = ch_file(ci, ch)
-        files.append((ch, flac, meta))
+    # Chapters are kept by their text, so ticking or unticking others does not lose them
+    files, seen = [], {}
+    for ch in chapters:
+        tag = hashlib.sha1(repr([(b.level, b.text) for b in ch.blocks]).encode("utf-8")).hexdigest()[:16]
+        seen[tag] = seen.get(tag, 0) + 1
+        name = f"{tag}_{seen[tag]}"
+        files.append((ch, work / f"{name}.flac", work / f"{name}.json"))
+    todo = {ci for ci, (_, flac, meta) in enumerate(files) if not (flac.exists() and _read_meta(meta))}
 
     # Phonemize ahead of synthesis in a second thread
-    todo = [(ci, ch) for ci, (ch, flac, meta) in enumerate(files) if not (flac.exists() and meta.exists())]
     q: queue.Queue = queue.Queue(maxsize=48)
     err: list = []
     stop = threading.Event()
@@ -263,65 +322,88 @@ def convert(book, engine: Engine, opts: Options, progress=None, log=print, cance
         return False
 
     def producer():
+        failed = 0
         try:
-            for ci, ch in todo:
-                for b in ch.blocks:
-                    if stop.is_set() or cancel.is_set():
+            for ci in sorted(todo):
+                for b in files[ci][0].blocks:
+                    try:
+                        ps = engine.phonemes(b.text, british, heading=b.is_heading)
+                        failed = 0
+                    except Exception as e:  # noqa: BLE001
+                        failed += 1
+                        if failed >= 5:                  # not one odd paragraph: something is broken
+                            raise
+                        log(f"  could not work out how to say a paragraph ({e}): {b.text[:80]}")
+                        ps = None
+                    if not put((ci, b, ps)):
                         return
-                    if not put((ci, b, engine.phonemes(b.text, british, heading=b.is_heading))):
-                        return
-                put((ci, None, None))
+                if not put((ci, None, None)):
+                    return
         except Exception as e:  # noqa: BLE001
             err.append(e)
-        finally:
-            try:
-                q.put_nowait(None)
-            except queue.Full:
-                pass
     th = threading.Thread(target=producer, daemon=True)
     th.start()
 
+    def next_item():
+        while True:
+            if cancel.is_set():
+                raise Cancelled()
+            alive = th.is_alive()                        # read before the queue, so nothing is missed
+            try:
+                return q.get(timeout=0.2)
+            except queue.Empty:
+                if not alive:
+                    raise err[0] if err else RuntimeError("The text preparation stopped unexpectedly.") from None
+
     try:
-        done_chars = _synthesize(files, q, err, engine, opts, cancel, progress, log, total_chars, t0, sf)
+        _synthesize(files, todo, next_item, engine, opts, progress, log, total_chars, t0, sf)
     finally:
         stop.set()
     th.join(timeout=1)
-    return _assemble(book, files, opts, work, progress, log, cancel, sf)
+    return _assemble(book, files, opts, work, out_dir, progress, log, cancel, notes, sf)
 
 
-def _synthesize(files, q, err, engine, opts, cancel, progress, log, total_chars, t0, sf):
+def _read_meta(path: Path) -> dict | None:
+    try:
+        m = json.loads(path.read_text(encoding="utf-8"))
+        return m if isinstance(m, dict) and "samples" in m else None
+    except (OSError, ValueError):
+        return None
+
+
+def _synthesize(files, todo, next_item, engine, opts, progress, log, total_chars, t0, sf):
     done_chars = 0
     synth_chars = 0
+
+    def sil(sec):
+        return np.zeros(int(SR * sec / opts.speed), np.float32)
+
     for ci, (ch, flac, meta) in enumerate(files):
-        chars = sum(len(b.text) for b in ch.blocks)
-        if flac.exists() and meta.exists():
-            done_chars += chars
+        if ci not in todo:
+            done_chars += sum(len(b.text) for b in ch.blocks)
             continue
         log(f"Chapter {ci + 1}/{len(files)}: {ch.title}")
         tmp = flac.with_suffix(".part.flac")
         lvl = Level()
-        sil = lambda s: np.zeros(int(SR * s / opts.speed), np.float32)  # noqa: E731
+        skipped = 0
         with sf.SoundFile(str(tmp), "w", SR, 1, "PCM_16", format="FLAC") as out:
-            out.write(sil(CHAPTER_LEAD))
-            samples = int(SR * CHAPTER_LEAD / opts.speed)
+            lead = sil(CHAPTER_LEAD)
+            out.write(lead)
+            samples = len(lead)
             while True:
-                item = q.get()
-                if item is None:
-                    if err:
-                        raise err[0]
-                    if cancel.is_set():
-                        raise Cancelled()
-                    raise RuntimeError("Phonemizer stopped unexpectedly.")
-                _, b, ps = item
+                _, b, ps = next_item()
                 if b is None:
                     break
-                if cancel.is_set():
-                    raise Cancelled()
-                try:
-                    audio = engine.speak_phonemes(ps, opts.voice, opts.speed)
-                except ValueError as e:
-                    log(f"  skipped a paragraph ({e})")
-                    audio = np.zeros(0, np.float32)
+                audio = np.zeros(0, np.float32)
+                if ps is None:
+                    skipped += 1
+                else:
+                    try:
+                        audio = engine.speak_phonemes(ps, opts.voice, opts.speed)
+                    except ValueError as e:
+                        if re.search(r"\w", b.text):      # a line such as "* * *" is meant to be silent
+                            skipped += 1
+                            log(f"  skipped a paragraph ({e}): {b.text[:80]}")
                 if len(audio):
                     audio = np.clip(audio, -1, 1)
                     lvl.add(audio)
@@ -336,19 +418,57 @@ def _synthesize(files, q, err, engine, opts, cancel, progress, log, total_chars,
                 eta = (total_chars - done_chars) / rate if rate else 0
                 progress(0.96 * done_chars / total_chars,
                          f"Chapter {ci + 1}/{len(files)}  \u2022  {_fmt(samples / SR)} audio  \u2022  ETA {_fmt(eta)}")
-            out.write(sil(CHAPTER_TAIL))
-            samples += int(SR * CHAPTER_TAIL / opts.speed)
+            tail = sil(CHAPTER_TAIL)
+            out.write(tail)
+            samples += len(tail)
         os.replace(tmp, flac)
-        meta.write_text(json.dumps({"title": ch.title, "samples": samples, **lvl.to_dict()}))
-    return done_chars
+        meta.write_text(json.dumps({"samples": samples, "skipped": skipped, **lvl.to_dict()}), encoding="utf-8")
 
 
-def _assemble(book, files, opts, work, progress, log, cancel, sf):
+def _encode(files, metas, gain, ffmeta, cover, cover_ext, bitrate, tmp_out, progress, cancel, sf) -> None:
+    cmd = [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
+           "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "pipe:0", "-i", str(ffmeta)]
+    if cover:
+        cmd += ["-i", str(cover)]
+    cmd += ["-map", "0:a", "-map_metadata", "1", "-map_chapters", "1"]
+    if cover:
+        vcodec = "copy" if cover_ext in ("jpg", "jpeg", "png") else "mjpeg"
+        cmd += ["-map", "2:v", "-c:v", vcodec, "-disposition:v:0", "attached_pic"]
+    cmd += ["-af", f"alimiter=limit={LIMIT}:attack=3:release=60:level=false",
+            "-c:a", "aac", "-b:a", bitrate, "-ar", "44100", "-movflags", "+faststart", "-f", "mp4", str(tmp_out)]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    total = sum(m["samples"] for m in metas) or 1
+    written = 0
+    try:
+        try:
+            for _, flac, _ in files:
+                with sf.SoundFile(str(flac)) as f:
+                    for block in f.blocks(blocksize=SR * 30, dtype="float32"):
+                        if cancel.is_set():
+                            raise Cancelled()
+                        pcm = np.clip(block * gain, -0.999, 0.999)
+                        p.stdin.write((pcm * 32767).astype("<i2").tobytes())
+                        written += len(block)
+                        progress(0.96 + 0.04 * written / total, "Building the audiobook file\u2026")
+            p.stdin.close()
+        except OSError:
+            pass                                         # ffmpeg stopped early; its own message says why
+        rc = p.wait()
+    except BaseException:
+        p.kill()
+        p.wait()
+        tmp_out.unlink(missing_ok=True)
+        raise
+    if rc != 0:
+        tmp_out.unlink(missing_ok=True)
+        raise RuntimeError("ffmpeg failed: " + p.stderr.read().decode("utf-8", "ignore")[-500:])
+
+
+def _assemble(book, files, opts, work, out_dir, progress, log, cancel, notes, sf):
     progress(0.96, "Building the audiobook file\u2026")
-    metas = [json.loads(m.read_text()) for _, _, m in files]
+    metas = [_read_meta(m) for _, _, m in files]
     gain = gain_for(metas)
-    out_dir = Path(opts.out_dir or Path(book.path).parent)
-    out_dir.mkdir(parents=True, exist_ok=True)
     base = safe_name(f"{book.author} - {book.title}" if book.author else book.title)
     target = out_dir / f"{base}.m4b"
     n = 2
@@ -367,56 +487,27 @@ def _assemble(book, files, opts, work, progress, log, cancel, sf):
         pos += dur
     ffmeta.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    cmd = [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
-           "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "pipe:0", "-i", str(ffmeta)]
     cover = None
     if book.cover:
         cover = work / f"cover.{book.cover_ext or 'jpg'}"
         cover.write_bytes(book.cover)
-        cmd += ["-i", str(cover)]
-    cmd += ["-map", "0:a", "-map_metadata", "1", "-map_chapters", "1"]
-    if cover:
-        vcodec = "copy" if book.cover_ext in ("jpg", "jpeg", "png") else "mjpeg"
-        cmd += ["-map", "2:v", "-c:v", vcodec, "-disposition:v:0", "attached_pic"]
     tmp_out = target.with_suffix(".part.m4b")
-    cmd += ["-af", f"alimiter=limit={LIMIT}:attack=3:release=60:level=false",
-            "-c:a", "aac", "-b:a", opts.bitrate, "-ar", "44100", "-movflags", "+faststart", "-f", "mp4", str(tmp_out)]
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
-    total = sum(m["samples"] for m in metas) or 1
-    written = 0
     try:
-        for ch, flac, _ in files:
-            with sf.SoundFile(str(flac)) as f:
-                for block in f.blocks(blocksize=SR * 30, dtype="float32"):
-                    if cancel.is_set():
-                        raise Cancelled()
-                    pcm = np.clip(block * gain, -0.999, 0.999)
-                    p.stdin.write((pcm * 32767).astype("<i2").tobytes())
-                    written += len(block)
-                    progress(0.96 + 0.04 * written / total, "Building the audiobook file\u2026")
-        p.stdin.close()
-        rc = p.wait()
-    except BaseException:
-        p.kill()
-        p.wait()
-        if tmp_out.exists():
-            tmp_out.unlink()
-        raise
-    if rc != 0:
-        raise RuntimeError("ffmpeg failed: " + p.stderr.read().decode("utf-8", "ignore")[-500:])
+        _encode(files, metas, gain, ffmeta, cover, book.cover_ext, opts.bitrate, tmp_out, progress, cancel, sf)
+    except RuntimeError as e:
+        if not cover:
+            raise
+        log(f"  trying again without the cover ({e})")
+        _encode(files, metas, gain, ffmeta, None, "", opts.bitrate, tmp_out, progress, cancel, sf)
+        notes.append("The cover picture is damaged, so it was left out.")
     os.replace(tmp_out, target)
-    # success: clear the cache for this book
-    for fp in work.glob("*"):
-        try:
-            fp.unlink()
-        except OSError:
-            pass
-    try:
-        work.rmdir()
-    except OSError:
-        pass
-    progress(1.0, f"Done \u2013 {_fmt(total / SR)} of audio")
+
+    skipped = sum(m.get("skipped", 0) for m in metas)
+    if skipped:
+        notes.append(f"{skipped} paragraph{'s' if skipped > 1 else ''} could not be read and "
+                     f"{'were' if skipped > 1 else 'was'} left out; the log lists {'them' if skipped > 1 else 'it'}.")
+    shutil.rmtree(work, ignore_errors=True)              # finished: the kept chapters are not needed any more
+    progress(1.0, f"Done \u2013 {_fmt(sum(m['samples'] for m in metas) / SR)} of audio")
     log(f"Saved {target}")
     return str(target)
 

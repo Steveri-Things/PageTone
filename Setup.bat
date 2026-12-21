@@ -30,6 +30,8 @@ if not exist ".venv\Scripts\python.exe" (
 set "PY=%~dp0.venv\Scripts\python.exe"
 
 echo [3/5] Installing packages ...
+rem The CPU and GPU engines share files, so both are taken out first; otherwise a second run breaks the GPU one.
+uv pip uninstall --python "%PY%" onnxruntime onnxruntime-gpu >nul 2>nul
 uv pip install --python "%PY%" -r app\requirements.txt || goto :fail
 
 where nvidia-smi >nul 2>nul
@@ -38,10 +40,11 @@ if errorlevel 1 (
 ) else (
   echo       NVIDIA GPU found - installing GPU support ...
   uv pip uninstall --python "%PY%" onnxruntime >nul 2>nul
-  uv pip install --python "%PY%" "onnxruntime-gpu[cuda,cudnn]" "nvidia-cublas~=13.0"
+  uv pip install --python "%PY%" --reinstall-package onnxruntime-gpu -r app\requirements-gpu.txt
   if errorlevel 1 (
     echo       GPU support failed to install - falling back to CPU.
-    uv pip install --python "%PY%" onnxruntime
+    uv pip uninstall --python "%PY%" onnxruntime-gpu >nul 2>nul
+    uv pip install --python "%PY%" --reinstall-package onnxruntime -r app\requirements.txt || goto :fail
   )
 )
 

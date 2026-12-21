@@ -33,13 +33,16 @@ if [ ! -x "$PY" ]; then
 fi
 
 echo "[3/5] Installing packages ..."
+# The CPU and GPU engines share files, so both are taken out first; otherwise a second run breaks the GPU one.
+uv pip uninstall --python "$PY" onnxruntime onnxruntime-gpu >/dev/null 2>&1
 uv pip install --python "$PY" -r "$APP/app/requirements.txt" || fail "could not install the packages"
 if [ "$(uname -s)" = Linux ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
     echo "      NVIDIA GPU found - installing GPU support ..."
     uv pip uninstall --python "$PY" onnxruntime >/dev/null 2>&1
-    if ! uv pip install --python "$PY" "onnxruntime-gpu[cuda,cudnn]" "nvidia-cublas~=13.0"; then
+    if ! uv pip install --python "$PY" --reinstall-package onnxruntime-gpu -r "$APP/app/requirements-gpu.txt"; then
         echo "      GPU support failed to install - falling back to the processor."
-        uv pip install --python "$PY" onnxruntime || fail "could not install onnxruntime"
+        uv pip uninstall --python "$PY" onnxruntime-gpu >/dev/null 2>&1
+        uv pip install --python "$PY" --reinstall-package onnxruntime -r "$APP/app/requirements.txt" || fail "could not install onnxruntime"
     fi
 elif [ "$(uname -s)" = Darwin ]; then
     echo "      macOS: the voice engine runs on the processor."

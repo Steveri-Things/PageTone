@@ -21,7 +21,7 @@ DRM-protected books can't be read; PageTone tells you so and does not try to rem
 Download the installer for your system from the [Releases](https://github.com/Steveri-Things/PageTone/releases) page. Each one installs Python, the voice engine and the voice model on first setup: about 1 GB, plus about 1.5 GB of CUDA libraries if an NVIDIA GPU is found.
 
 - **Windows 10/11:** `PageTone-Setup-X.Y.Z.exe`. Installs for your user only (no administrator rights) and adds PageTone to the Start menu, the Desktop and right-click **Send to**.
-- **macOS 12+ on Apple Silicon:** `PageTone-X.Y.Z-macOS-arm64.dmg`. Drag PageTone to Applications. The app is not signed with an Apple Developer ID, so the first time right-click it > **Open** (or Privacy & Security > **Open Anyway** on macOS 15+). The first start sets up the engine in a Terminal window.
+- **macOS 14+ on Apple Silicon:** `PageTone-X.Y.Z-macOS-arm64.dmg`. Drag PageTone to Applications. The app is not signed with an Apple Developer ID, so the first time right-click it > **Open** (or Privacy & Security > **Open Anyway** on macOS 15+). The first start sets up the engine in a Terminal window.
 - **Linux (x86_64):** `PageTone-X.Y.Z-linux-x86_64.tar.gz`. Extract it to a folder you keep and run `./install.sh`, which also adds a menu entry.
 
 The macOS and Linux versions are new and tested by the automatic build; if something doesn't work, please open an [issue](https://github.com/Steveri-Things/PageTone/issues).

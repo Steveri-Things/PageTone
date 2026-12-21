@@ -83,6 +83,9 @@ def package(version):
         if not os.path.exists(src):
             fail(f'{name} is missing.')
         dst = os.path.join(PROGRAM_DIR, name)
+        if name == 'pronunciations.txt' and sys.platform != 'win32':
+            # the program copies this on its first start, so unpacking an update never replaces the user's list
+            dst = os.path.join(PROGRAM_DIR, 'pronunciations.template.txt')
         if os.path.isdir(src):
             shutil.copytree(src, dst, ignore=ignore)
         else:

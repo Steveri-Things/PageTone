@@ -42,6 +42,8 @@ FONT_PRIMARY = (F600, 10)
 FONT_READOUT = (TNUM, 18)           # running time readout
 FONT_BIG = (F700, 17, "bold")       # primary "GO" size, kept for reference
 
+RADIUS = 3                          # buttons, inputs, cards and rows
+
 FONTS_DIR = Path(__file__).resolve().parent.parent / "fonts"
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 
@@ -199,8 +201,21 @@ def check_images(bg=BG_CARD):
     return on, off
 
 
-def handle_image(bg=BG_WINDOW):
-    return _paint((14, 14), bg, [(TEXT, lambda x, y: 1.0 if math.hypot(x - 7, y - 7) <= 6.8 else 0.0)])
+def handle_image(bg=BG_WINDOW, colour=TEXT):
+    return _paint((14, 14), bg, [(colour, lambda x, y: 1.0 if math.hypot(x - 7, y - 7) <= 6.8 else 0.0)])
+
+
+def _box_image(fill, border, bg=BG_WINDOW, size=11):
+    """A 3 px rounded box with a 1 px border; ttk stretches its middle."""
+    return _paint((size, size), bg, [(border, _rrect(0, 0, size, size, RADIUS)),
+                                     (fill, _rrect(1, 1, size - 1, size - 1, RADIUS - 1))])
+
+
+def _box_element(s, name, states, padding=0):
+    """A ttk element drawn from _box_image. states: [(state, fill, border)], the plain look last."""
+    imgs = [(st_, _box_image(fill, border)) for st_, fill, border in states]
+    s.master._pt_images = getattr(s.master, "_pt_images", []) + [i for _, i in imgs]      # keep them alive
+    s.element_create(name, "image", imgs[-1][1], *[(st_, i) for st_, i in imgs[:-1]], border=4, padding=padding, sticky="nsew")
 
 
 # ---- slider: 4 px groove, green fill, 14 px round handle -----------------------------
@@ -208,7 +223,9 @@ class Slider(tk.Canvas):
     def __init__(self, master, from_, to, variable: tk.DoubleVar, command=None, length=160, bg=BG_WINDOW):
         super().__init__(master, width=length, height=18, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.lo, self.hi, self.var, self.command, self.len = from_, to, variable, command, length
+        self.enabled = True
         self.img = handle_image(bg)
+        self.img_off = handle_image(bg, TEXT_DIM)
         self.groove = self.create_rectangle(7, 7, length - 7, 11, fill=BORDER, outline="")
         self.fill = self.create_rectangle(7, 7, 7, 11, fill=GREEN, outline="")
         self.handle = self.create_image(7, 9, image=self.img)
@@ -227,10 +244,18 @@ class Slider(tk.Canvas):
         self.coords(self.handle, x, 9)
 
     def set(self, v):
+        if not self.enabled:
+            return
         v = round(min(self.hi, max(self.lo, v)) / 0.05) * 0.05
         self.var.set(v)
         if self.command:
             self.command(v)
+
+    def enable(self, on: bool):
+        self.enabled = on
+        self.configure(cursor="hand2" if on else "")
+        self.itemconfigure(self.fill, fill=GREEN if on else BORDER_HOVER)
+        self.itemconfigure(self.handle, image=self.img if on else self.img_off)
 
     def _drag(self, e):
         self.set(self.lo + (e.x - 7) / (self.len - 14) * (self.hi - self.lo))
@@ -295,32 +320,38 @@ def apply(root: tk.Tk) -> None:
     for name, col in (("Ok", GREEN), ("Warn", AMBER), ("Err", RED)):
         s.configure(f"{name}.TLabel", foreground=col, font=FONT_PRIMARY)
 
-    # buttons
-    s.configure("TButton", background=BG_RAISED, foreground=TEXT_2, bordercolor=BORDER, lightcolor=BG_RAISED,
-                darkcolor=BG_RAISED, padding=(9, 3), relief="flat", font=FONT_BUTTON, focusthickness=0, width=-1)
-    s.map("TButton",
-          background=[("disabled", BG_RAISED), ("pressed", BG_WELL), ("active", BG_RAISED)],
-          foreground=[("disabled", TEXT_DIM), ("active", TEXT)],
-          bordercolor=[("disabled", BORDER), ("active", BORDER_HOVER)],
-          lightcolor=[("pressed", BG_WELL)], darkcolor=[("pressed", BG_WELL)])
-    s.configure("Primary.TButton", background=GREEN, foreground=BUTTON_INK, bordercolor=GREEN,
-                lightcolor=GREEN, darkcolor=GREEN, font=FONT_PRIMARY, padding=(14, 5))
-    s.map("Primary.TButton",
-          background=[("disabled", BG_RAISED), ("pressed", GREEN), ("active", GREEN_HOVER)],
-          foreground=[("disabled", TEXT_DIM), ("active", BUTTON_INK)],
-          bordercolor=[("disabled", BORDER), ("active", GREEN_HOVER)],
-          lightcolor=[("disabled", BG_RAISED), ("active", GREEN_HOVER)],
-          darkcolor=[("disabled", BG_RAISED), ("active", GREEN_HOVER)])
+    # buttons: 3 px corners and a 1 px border, which clam cannot draw itself
+    _box_element(s, "PT.button", [("disabled", BG_RAISED, BORDER), ("pressed", BG_WELL, BORDER_HOVER),
+                                  ("focus", BG_RAISED, TEXT_MUTED), ("active", BG_RAISED, BORDER_HOVER),
+                                  ("", BG_RAISED, BORDER)])
+    _box_element(s, "PT.primary", [("disabled", BG_RAISED, BORDER), ("pressed", GREEN, GREEN),
+                                   ("focus", GREEN, TEXT), ("active", GREEN_HOVER, GREEN_HOVER), ("", GREEN, GREEN)])
+    for style, elem in (("TButton", "PT.button"), ("Primary.TButton", "PT.primary")):
+        s.layout(style, [(elem, {"sticky": "nswe", "children": [
+            ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
+    s.configure("TButton", background=BG_RAISED, foreground=TEXT_2, padding=(9, 3), font=FONT_BUTTON, width=-1)
+    s.map("TButton", background=[("pressed", BG_WELL)], foreground=[("disabled", TEXT_DIM), ("active", TEXT)])
+    s.configure("Primary.TButton", background=GREEN, foreground=BUTTON_INK, font=FONT_PRIMARY, padding=(14, 5))
+    s.map("Primary.TButton", background=[("disabled", BG_RAISED), ("pressed", GREEN), ("active", GREEN_HOVER)],
+          foreground=[("disabled", TEXT_DIM), ("active", BUTTON_INK)])
 
     # inputs
-    s.configure("TEntry", fieldbackground=BG_WELL, foreground=TEXT, bordercolor=BORDER,
-                lightcolor=BG_WELL, darkcolor=BG_WELL, padding=(6, 3), insertcolor=TEXT)
-    s.map("TEntry", bordercolor=[("focus", BORDER_HOVER)], lightcolor=[("focus", BG_WELL)])
-    s.configure("TCombobox", fieldbackground=BG_WELL, background=BG_RAISED, foreground=TEXT, arrowcolor=TEXT_2,
-                bordercolor=BORDER, lightcolor=BG_WELL, darkcolor=BG_WELL, padding=(6, 3), arrowsize=12)
-    s.map("TCombobox", fieldbackground=[("readonly", BG_WELL)], foreground=[("readonly", TEXT)],
-          selectbackground=[("readonly", BG_WELL)], selectforeground=[("readonly", TEXT)],
-          bordercolor=[("focus", BORDER_HOVER), ("hover", BORDER_HOVER)], background=[("active", BG_RAISED)])
+    _box_element(s, "PT.field", [("disabled", BG_WINDOW, BORDER), ("focus", BG_WELL, BORDER_HOVER),
+                                 ("active", BG_WELL, BORDER_HOVER), ("", BG_WELL, BORDER)], padding=1)
+    s.layout("TEntry", [("PT.field", {"sticky": "nswe", "children": [
+        ("Entry.padding", {"sticky": "nswe", "children": [("Entry.textarea", {"sticky": "nswe"})]})]})])
+    s.configure("TEntry", fieldbackground=BG_WELL, background=BG_WELL, foreground=TEXT, padding=(6, 3), insertcolor=TEXT)
+    s.map("TEntry", foreground=[("disabled", TEXT_DIM)], fieldbackground=[("disabled", BG_WINDOW)],
+          background=[("disabled", BG_WINDOW)])
+    s.layout("TCombobox", [("PT.field", {"sticky": "nswe", "children": [
+        ("Combobox.downarrow", {"side": "right", "sticky": ""}),
+        ("Combobox.padding", {"sticky": "nswe", "children": [("Combobox.textarea", {"sticky": "nswe"})]})]})])
+    s.configure("TCombobox", fieldbackground=BG_WELL, background=BG_WELL, foreground=TEXT, arrowcolor=TEXT_2,
+                bordercolor=BG_WELL, lightcolor=BG_WELL, darkcolor=BG_WELL, padding=(6, 3), arrowsize=12)
+    off, ro = [("disabled", BG_WINDOW)], [("readonly", BG_WELL)]
+    s.map("TCombobox", fieldbackground=off + ro, background=off, bordercolor=off, lightcolor=off, darkcolor=off,
+          foreground=[("disabled", TEXT_DIM), ("readonly", TEXT)], arrowcolor=[("disabled", TEXT_DIM)],
+          selectbackground=off + ro, selectforeground=[("disabled", TEXT_DIM), ("readonly", TEXT)])
 
     # list
     s.configure("Treeview", background=BG_CARD, fieldbackground=BG_CARD, foreground=TEXT, font=FONT_ROW,

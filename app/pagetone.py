@@ -16,14 +16,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pagetone", description="Turn a book into an .m4b audiobook.")
     ap.add_argument("book", nargs="?")
-    import json
-    from pt_engine import data_dir
-    try:
-        saved = json.loads((data_dir() / "settings.json").read_text())
-    except (OSError, ValueError):
-        saved = {}
-    ap.add_argument("--voice", default=saved.get("voice", "af_heart"))
-    ap.add_argument("--speed", type=float, default=float(saved.get("speed", 1.0)))
+    from pt_engine import VOICE_LIST, load_settings
+    saved = load_settings()
+    ap.add_argument("--voice", default=saved.get("voice", "af_heart"), choices=[v for v, _ in VOICE_LIST], metavar="ID")
+    ap.add_argument("--speed", type=float, default=saved.get("speed", 1.0))
     ap.add_argument("--out", default=saved.get("out_dir", ""))
     ap.add_argument("--all", action="store_true", help="include chapters that are off by default")
     ap.add_argument("--chapters", default="", help="e.g. 1-3,7 (numbers from --list)")
@@ -33,6 +29,8 @@ def main(argv=None):
     from pt_engine import APP_VERSION
     ap.add_argument("--version", action="version", version=f"PageTone {APP_VERSION}")
     a = ap.parse_args(argv)
+    if not 0.5 <= a.speed <= 2.0:
+        ap.error("--speed must be between 0.5 and 2.0")
 
     from pt_engine import Engine, Options, convert, estimate_seconds, _fmt
     if a.selftest:
@@ -52,13 +50,16 @@ def main(argv=None):
 
     if not a.book:
         ap.error("give a book file")
+    want = set()
+    for part in filter(None, (p.strip() for p in a.chapters.split(","))):
+        lo, _, hi = part.partition("-")
+        try:
+            want.update(range(int(lo), int(hi or lo) + 1))
+        except ValueError:
+            ap.error(f"--chapters: {part!r} is not a number or a range such as 1-3")
     from pt_extract import load_book
     book = load_book(a.book)
     if a.chapters:
-        want = set()
-        for part in a.chapters.split(","):
-            lo, _, hi = part.partition("-")
-            want.update(range(int(lo), int(hi or lo) + 1))
         for i, c in enumerate(book.chapters, 1):
             c.include = i in want
     elif a.all:
@@ -68,8 +69,12 @@ def main(argv=None):
     for i, c in enumerate(book.chapters, 1):
         print(f"  {i:3d} [{'x' if c.include else ' '}] {c.title[:60]:60s} {c.words:6d} words  {c.reason}")
     print(f"Selected: {book.words} words, about {_fmt(estimate_seconds(book.words, a.speed))} of audio")
+    for n in book.notes:
+        print(f"Note: {n}")
     if a.list:
         return 0
+    if not any(c.include for c in book.chapters):
+        raise RuntimeError("No chapters are selected.")
     eng = Engine(prefer_gpu=not a.cpu)
     print(f"Engine: {eng.device}")
     last = [0.0]
@@ -78,11 +83,28 @@ def main(argv=None):
         if time.time() - last[0] > 2 or f >= 1:
             last[0] = time.time()
             print(f"\r{f * 100:5.1f}%  {s}".ljust(90), end="", flush=True)
-    out = convert(book, eng, Options(voice=a.voice, speed=a.speed, out_dir=a.out), progress=prog,
-                  log=lambda m: print("\n" + m))
+    notes: list[str] = []
+    out = convert(book, eng, Options(voice=a.voice, speed=a.speed, out_dir=os.path.abspath(a.out) if a.out else ""),
+                  progress=prog, log=lambda m: print("\n" + m), notes=notes)
     print(f"\nSaved: {out}")
+    for n in notes:
+        print(f"Note: {n}")
     return 0
 
 
+def run() -> int:
+    """main(), with a short message instead of a Python traceback."""
+    try:
+        return main()
+    except KeyboardInterrupt:
+        print("\nStopped. Run the same command again to carry on.")
+        return 130
+    except Exception as e:  # noqa: BLE001
+        if os.environ.get("PAGETONE_DEBUG"):
+            raise
+        print(f"\nError: {e or type(e).__name__}", file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())

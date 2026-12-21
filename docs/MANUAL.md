@@ -1,6 +1,6 @@
 # PageTone
 
-PageTone turns an ebook into an audiobook: one `.m4b` file with chapter markers, cover art, title and author, read by natural-sounding Kokoro voices. It runs on Windows 10 and 11, macOS 12 or newer on Apple Silicon, and Linux, offline once it is installed. It uses an NVIDIA graphics card when there is one, on Windows and Linux.
+PageTone turns an ebook into an audiobook: one `.m4b` file with chapter markers, cover art, title and author, read by natural-sounding Kokoro voices. It runs on Windows 10 and 11, macOS 14 or newer on Apple Silicon, and Linux, offline once it is installed. It uses an NVIDIA graphics card when there is one, on Windows and Linux.
 
 ![The PageTone window with a book loaded: the chapter list in the middle, voice and speed below it, and the progress readout at the bottom.](screenshot.png)
 
@@ -13,7 +13,7 @@ PageTone turns an ebook into an audiobook: one `.m4b` file with chapter markers,
 3. After the files are copied, a console window installs Python, the voice engine and the voice model. This needs an internet connection and takes a few minutes the first time: about 1 GB, plus about 1.5 GB more when an NVIDIA card is found. It ends with a speed test.
 4. PageTone is added to the Start menu, the Desktop and right-click **Send to**.
 
-Installing a newer version replaces the old one and keeps what is already downloaded, so updates are quick. Your settings and pronunciation fixes are kept.
+Close PageTone before you install a newer version. It replaces the old one and keeps what is already downloaded, so updates are quick. Your settings and pronunciation fixes are kept.
 
 If the console step stops with an error, fix the cause (usually the internet connection) and run **Repair PageTone (run setup again)** from the Start menu. Finished steps are skipped.
 
@@ -53,7 +53,7 @@ The file is saved as `Author - Title.m4b` next to the book, or in the folder set
 - **Header:** the PageTone name and, on the right, the speech engine in use. **NVIDIA GPU (CUDA)** in green is the fast graphics-card engine. **Apple Silicon (CPU)** in green is the normal engine on a Mac. **CPU** in amber means a Windows or Linux computer is using its processor, which is slower. **Failed to load** in red means the engine could not start (see Troubleshooting).
 - **Book box:** the title of the open book and its file name. Click it to open another book, or drop one on it.
 - **Book:** the title and author written into the audiobook. Change them here before converting if the book's own details are wrong.
-- **Chapters:** every chapter found, with its word count and estimated length at the current speed. Click a tick box, or select a row and press Space, to include or leave out a chapter. **All** and **None** change every row. Rows that are off show why in **Off because**. The line next to the heading shows how many chapters are selected and the total length.
+- **Chapters:** every chapter found, with its word count and estimated length at the current speed. Click a tick box, or select a row and press Space, to include or leave out a chapter. **All** and **None** change every row. While a book is being read or converted, controls that cannot be used are greyed out. Rows that are off show why in **Off because**. The line next to the heading shows how many chapters are selected and the total length.
 - **Narration:** the voice, **Preview**, and the speed (0.70x to 1.50x, in steps of 0.05; the mouse wheel works on the slider). **Pronunciations…** opens your list of fixes (see Pronunciation).
 - **Output:** the folder to save in. Leave it empty to save next to the book.
 - **Progress readout:** the percentage, the chapter being read, the length of audio made so far and, on the right, the time left.
@@ -69,9 +69,9 @@ Colours mean the same thing everywhere: green is active or the main action, ambe
 | EPUB | Chapters from the table of contents. Font obfuscation is fine; DRM-protected books are refused. |
 | MOBI, AZW, AZW3 | Read directly, no other program needed. DRM-protected Kindle books are refused. |
 | PDF | Needs a text layer. Scanned PDFs have none: run OCR on them first. Chapters come from the PDF's bookmarks, or from large headings. Running headers, page numbers and footnotes are removed, and words split across lines are joined. |
-| TXT | Project Gutenberg headers and licences are removed. Lines such as "Chapter 1" start chapters. |
+| TXT | Project Gutenberg headers and licences are removed. Lines such as "Chapter 1", "Part Two: The Sea" or "Prologue" start chapters. Files without blank lines between paragraphs work too. |
 | Markdown, HTML | Headings start chapters. |
-| DOCX | Heading styles start chapters. Title and author come from the document properties. |
+| DOCX | Heading styles start chapters. Tables are read row by row. Title and author come from the document properties. |
 | KFX, FB2, RTF, ODT | Converted with Calibre first, if it is installed. |
 
 Pages that are not meant to be read aloud are unticked automatically: cover, title page, copyright, contents, index, notes and endnotes, bibliography and references, "Also by" and newsletter pages. Tick them if you want them.
@@ -85,8 +85,9 @@ Before speaking, PageTone rewrites what a voice would otherwise get wrong:
 - Money, times, percentages, ordinals and large numbers ("$4.50", "7:30 p.m.", "21st", "1,250,000").
 - Dates written with slashes, in US order for US voices and day-first for UK voices ("3/12/2024" becomes "March 12, 2024").
 - Titles, ranks and abbreviations: Dr., Mr., Prof., Capt., Lt., Sgt., Jr., Mt., "St." as Saint or Street, "e.g.", "i.e.", "vs.", "p." and "pp.", "c. 1850".
-- Roman numerals: "Chapter IV" is read as Chapter 4, "Henry VIII" as Henry the Eighth, "World War II" as World War Two.
-- Number ranges ("1914–1918", "pages 10-20"), simple fractions, and heights such as 5'7".
+- Roman numerals: "Chapter IV" is read as Chapter 4, "Henry VIII" as Henry the Eighth, "World War II" as World War Two, "Apollo XI" as Apollo 11. A single C, D, L or M stays a letter ("Appendix C").
+- Number ranges ("1914–1918", "2-3 years"), negative numbers, simple fractions, m² and km², and heights such as 5'7".
+- Text in capitals is read as normal words; well-known initials such as FBI are spelled out.
 - Web and email addresses, with "dot" and "at".
 - Footnote markers and superscript numbers are left out. Line breaks in poems become short pauses.
 
@@ -104,7 +105,7 @@ Galadriel = /ɡəlˈædɹiəl/
 - After `=`, write how the word should sound, as you would spell it out, or the exact phonemes between slashes.
 - Matching is whole-word and case-sensitive, so `Reading` (the town) and `reading` can be told apart.
 - Lines starting with `#` are comments.
-- Save the file. The change applies the next time you press **Convert to audiobook**.
+- Save the file. The change applies the next time you press **Preview** or **Convert to audiobook**.
 
 The list is `pronunciations.txt` in the program folder (on macOS, in `~/Library/Application Support/PageTone/runtime`). Updates never overwrite it.
 
@@ -122,7 +123,7 @@ The starred voices are the most natural. Voices marked US use American pronuncia
 
 ## Cancel and carry on
 
-**Cancel** stops after the paragraph being read. Each finished chapter is kept, so pressing **Convert to audiobook** again for the same book, voice and speed carries on from the last finished chapter. Closing the window during a conversion asks first, and keeps the finished chapters too. The kept chapters are deleted when the audiobook is finished.
+**Cancel** stops after the paragraph being read. Each finished chapter is kept, so pressing **Convert to audiobook** again for the same book, voice and speed carries on from the last finished chapter. Closing the window during a conversion asks first, and keeps the finished chapters too. You can tick or untick other chapters in between. The kept chapters are deleted when the audiobook is finished, or after 30 days.
 
 ## Speed of conversion
 
@@ -179,6 +180,8 @@ The settings file keeps the last voice (`voice`), speed (`speed`), save folder (
 - **"This EPUB is DRM-protected" or "This Kindle book is DRM-protected".** PageTone does not remove DRM. Use a DRM-free copy of the book.
 - **"This PDF has no text layer".** The PDF is scanned pictures of pages. Run OCR on it first, or use another edition.
 - **A chapter list that looks wrong.** Untick what you don't want, or use **None** and tick only the chapters to read.
+- **"Can't save in …" when you press Convert.** The save folder is missing or read-only. Choose another one under **Save to**.
+- **A message that paragraphs were left out.** The voice could not read them; the log lists them. The rest of the audiobook is complete.
 - **A word read wrongly.** Add it to the pronunciation list.
 - **The install step takes a long time.** The first install downloads up to about 2.5 GB. Updates reuse what is already there.
 - **Something else.** Report it in the Issues of the GitHub repository, with your system, the engine shown in the header and the end of the log. The macOS and Linux versions are newer than the Windows one, so reports from them are especially useful.
