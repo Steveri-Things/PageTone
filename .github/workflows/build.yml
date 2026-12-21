@@ -1,16 +1,15 @@
-# Builds the PageTone installers for Windows, macOS (Apple Silicon) and Linux on GitHub's own computers.
+# Builds the PageTone installer for macOS (Apple Silicon) on GitHub's own computers.
+# The Windows and Linux installers are built on the owner's PC with Release.bat.
 #
-# Run it by hand: Actions tab > "Build installers" > "Run workflow". The installers appear under
-# "Artifacts" at the bottom of the run's page.
-# Make a release: push a tag such as v1.0.1. The run then also attaches the installers to a GitHub
-# Release named "v1.0.1 Beta", marked as a pre-release. When it is confirmed in real use, promote it on the
-# Releases page (edit the release: untick Pre-release, tick Set as the latest release, rename it "... Stable")
-# and rename the previous Stable release "... Legacy". The tag sets the version number; version.txt and
-# CHANGELOG.md are not changed.
+# Test build: Actions tab > "Build macOS installer" > "Run workflow". The .dmg appears under
+# "Artifacts" at the bottom of the run's page. Nothing is published.
+# Release: Release.bat pushes a tag such as v1.1.0 and makes the pre-release "v1.1.0 Beta" with the Windows
+# and Linux installers. The tag starts this run, which adds the .dmg to the same release. If no Mac was free
+# and the run failed, use "Re-run failed jobs"; the other installers are already on the release.
 #
-# The macOS and Linux jobs install what they built the way a user would (Python, the packages and the voice
-# model) and convert a short book with it, so a release is only made from installers that work.
-name: Build installers
+# The job installs what it built the way a user would (Python, the packages and the voice model) and converts
+# a short book with it, so only a working installer is added.
+name: Build macOS installer
 
 on:
   workflow_dispatch:
@@ -25,52 +24,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PYTHON_VERSION: '3.12'   # the same Python as Setup.bat and setup.sh
+  PYTHON_VERSION: '3.12'   # only runs release.py; setup.sh installs its own
 
 jobs:
-  windows:
-    name: Windows
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: app/requirements.txt
-      - name: Version number
-        shell: bash
-        run: bash packaging/ci_version.sh >> "$GITHUB_ENV"
-      - name: Check that the program loads
-        # Installs the same packages as Setup.bat (CPU only, no voice model) and reads a small book,
-        # so a broken import or reader fails the build before an installer is made.
-        run: |
-          python -m pip install -r app/requirements.txt
-          python app/pagetone.py --help
-          python -c "import sys; sys.path.insert(0, 'app'); import pt_extract, pt_text, pt_engine; b = pt_extract.load_book('README.md'); print(b.title, len(b.chapters), 'chapters,', b.words, 'words'); print(pt_text.normalize('Capt. Hook paid $4.50 on 3/12/2024 in Chapter IV.'))"
-      - name: Copy the program files and write the version
-        run: python release.py package "$env:APP_VERSION"
-      - name: Make the manual and changelog PDFs
-        continue-on-error: true   # without them the installer is still made
-        run: python release.py docs "$env:APP_VERSION"
-      - name: Install Inno Setup
-        run: choco upgrade innosetup -y --no-progress
-      - name: Make the installer
-        shell: pwsh
-        run: |
-          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $iscc) { throw "ISCC.exe not found" }
-          Write-Host "Using $($iscc.FullName) $($iscc.VersionInfo.ProductVersion)"
-          & $iscc.FullName "/DMyAppVersion=$env:APP_VERSION" installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: PageTone-${{ env.APP_VERSION }}-Windows
-          path: installer/PageTone-Setup-*.exe
-          if-no-files-found: error
-          retention-days: 3   # test builds only; releases keep their files
-
   macos:
     name: macOS (arm64)
     runs-on: macos-15          # Apple Silicon; Intel Macs are not built
@@ -112,43 +68,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3   # test builds only; releases keep their files
 
-  linux:
-    name: Linux
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Version number
-        run: bash packaging/ci_version.sh >> "$GITHUB_ENV"
-      - name: Build the archive
-        run: bash packaging/build_linux.sh "$APP_VERSION"
-      - name: Check that it installs and converts a book
-        run: |
-          mkdir -p "$RUNNER_TEMP/t"
-          tar -xzf installer/PageTone-*-linux-*.tar.gz -C "$RUNNER_TEMP/t"
-          "$RUNNER_TEMP/t/PageTone/install.sh"
-          printf 'Chapter 1\n\nIt was 7:30 p.m. when Capt. Hook paid $4.50 for the map.\n\nChapter 2\n\nThe end came in 1914, or so the story goes.\n' > "$RUNNER_TEMP/book.txt"
-          "$RUNNER_TEMP/t/PageTone/.venv/bin/python" -W ignore "$RUNNER_TEMP/t/PageTone/app/pagetone.py" "$RUNNER_TEMP/book.txt" --out "$RUNNER_TEMP/out"
-          ls -l "$RUNNER_TEMP/out"/*.m4b
-      - name: Check that the window opens
-        run: |
-          sudo apt-get update && sudo apt-get install -y xvfb
-          timeout 20 xvfb-run -a "$RUNNER_TEMP/t/PageTone/pagetone.sh" "$RUNNER_TEMP/book.txt" || code=$?
-          # 124 means it was still running after 20 seconds, which is what we want.
-          if [ "${code:-0}" != 124 ]; then echo "PageTone exited early (code ${code:-0})"; cat ~/.local/share/PageTone/pagetone.log 2>/dev/null; exit 1; fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: PageTone-${{ env.APP_VERSION }}-Linux
-          path: installer/*.tar.gz
-          if-no-files-found: error
-          retention-days: 3   # test builds only; releases keep their files
-
   release:
     name: Attach to the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, macos, linux]
+    needs: [macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -157,7 +80,7 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - name: Create the release and upload the installers
+      - name: Create the release and upload the installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

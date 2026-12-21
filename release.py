@@ -1,4 +1,4 @@
-"""Release steps for PageTone, shared by the GitHub Actions build (build.yml) and builds by hand.
+"""Release steps for PageTone, shared by Release.bat (Windows and Linux) and the GitHub Actions build (macOS).
 
   python release.py prepare          print the next version number (checks CHANGELOG.md)
   python release.py package VERSION  copy this system's program files into dist/PageTone and write the version

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-22
+
 - Fixed: on computers with an NVIDIA card, running the setup again, Repair PageTone or an update broke the voice engine. Running the setup of this version also repairs a broken one.
 - Fixed: a conversion could stop moving, and ignore Cancel, when a paragraph could not be prepared. Such a paragraph is now left out, and PageTone says how many were when it finishes.
 - Fixed: a damaged cover picture no longer stops the audiobook; the cover is left out with a message.
@@ -22,7 +24,7 @@
 - On a Mac the engine shows as Apple Silicon (CPU) in green, because there the processor is the normal engine.
 - The voice preview plays on macOS and Linux, and Pronunciations… and Show file open in the system's own programs.
 - Calibre is also found in its usual place on a Mac.
-- The macOS and Linux versions are new and tested by the build only; reports are welcome in the GitHub Issues.
+- The macOS and Linux versions are new and tested only by an automatic conversion; reports are welcome in the GitHub Issues.
 
 ## 1.0.0 - 2026-12-18
 

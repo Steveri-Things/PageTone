@@ -1,4 +1,4 @@
-; Inno Setup script for PageTone. Compiled by the GitHub Actions build (.github/workflows/build.yml).
+; Inno Setup script for PageTone. Compiled by Release.bat (packaging/build_release.py).
 ;
 ; PageTone is not frozen into an .exe. The installer copies the program files (dist\PageTone, made by
 ; "python release.py package VERSION"), then runs Setup.bat /installer, which installs a private Python,
@@ -34,7 +34,7 @@ SetupIconFile=assets\pagetone.ico
 ; Python, the packages and the voice model are downloaded during setup (up to about 2.5 GB with GPU support).
 ExtraDiskSpaceRequired=2684354560
 ; Dark installer with the PageTone icon, made by packaging/make_images.py.
-; Needs Inno Setup 6.6 or newer (the GitHub Actions build installs it); older versions get the standard look.
+; Needs Inno Setup 6.6 or newer; older versions get the standard look.
 #if VER >= EncodeVer(6, 6, 0)
 #pragma message "Dark installer style with the PageTone pictures"
 WizardStyle=modern dark

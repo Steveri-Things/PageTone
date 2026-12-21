@@ -24,7 +24,7 @@ Download the installer for your system from the [Releases](https://github.com/St
 - **macOS 14+ on Apple Silicon:** `PageTone-X.Y.Z-macOS-arm64.dmg`. Drag PageTone to Applications. The app is not signed with an Apple Developer ID, so the first time right-click it > **Open** (or Privacy & Security > **Open Anyway** on macOS 15+). The first start sets up the engine in a Terminal window.
 - **Linux (x86_64):** `PageTone-X.Y.Z-linux-x86_64.tar.gz`. Extract it to a folder you keep and run `./install.sh`, which also adds a menu entry.
 
-The macOS and Linux versions are new and tested by the automatic build; if something doesn't work, please open an [issue](https://github.com/Steveri-Things/PageTone/issues).
+The macOS and Linux versions are new and tested only by an automatic conversion; if something doesn't work, please open an [issue](https://github.com/Steveri-Things/PageTone/issues).
 
 **Speed:** on an NVIDIA GPU a 10-hour book takes roughly 10-15 minutes (needs NVIDIA driver 580 or newer). On a processor alone it takes roughly 1-2 hours on a modern PC; Apple Silicon Macs are expected around 1-3 hours.
 
@@ -62,12 +62,15 @@ assets/     icon, symbol and the brand kit
 fonts/      Finlandica (SIL Open Font License)
 packaging/  version script, installer pictures, macOS app and Linux archive scripts
 Setup.bat, setup.sh   environment setup   ·   PageTone.bat, pagetone.sh   launchers
-installer.iss, release.py, .github/workflows/build.yml   installers and releases
+Release.bat, release.py, installer.iss   builds and publishes the Windows and Linux installers
+.github/workflows/build.yml   macOS installer
 ```
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` builds the three installers on GitHub Actions and publishes it as the pre-release "vX.Y.Z Beta". Before tagging, move the `## Unreleased` notes in CHANGELOG.md under `## X.Y.Z - date` and set `version.txt`. A test build without a release: Actions > Build installers > Run workflow.
+`Release.bat` builds the Windows installer (Inno Setup) and the Linux archive (WSL with Ubuntu) into the `installer` folder, tests both with a short book, and then asks whether to publish. Publishing pushes the tag `vX.Y.Z` and puts both files on the pre-release "vX.Y.Z Beta"; the tag also starts the macOS build on GitHub Actions, which adds the `.dmg`. `Release.bat /build` only builds and tests.
+
+Before a release, move the `## Unreleased` notes in CHANGELOG.md under `## X.Y.Z - date`, set `version.txt` and commit. It needs `Setup.bat` run once, Inno Setup, WSL with Ubuntu, and the GitHub CLI signed in.
 
 ## Credits and licences
 
